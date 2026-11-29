@@ -3,7 +3,14 @@ name = "pentair"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "Pentair RS-485 protocol: framing, decoding, commands and link layer (no_std)"
+description = "Unofficial Pentair RS-485 protocol (EasyTouch/IntelliTouch): framing, decoding, commands and link layer, no_std"
+readme = "README.md"
+repository = "https://github.com/MaxGubin/pool-rust-mqtt"
+homepage = "https://github.com/MaxGubin/pool-rust-mqtt"
+documentation = "https://docs.rs/pentair"
+keywords = ["pentair", "rs485", "pool", "no-std", "home-automation"]
+categories = ["embedded", "no-std", "hardware-support", "parser-implementations"]
+authors = ["Max Gubin"]
 
 [features]
 default = []

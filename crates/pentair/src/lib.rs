@@ -18,6 +18,8 @@
 //!   [`OtherReason`].
 //!
 //! See `docs/pentair-crate-design.md` for the full design.
+//!
+//! The whole working system that uses an ESP32-C6 microcontroller and Home Assistant as the UI is at <https://github.com/MaxGubin/pool-rust-mqtt>.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 #![warn(missing_docs)]
@@ -62,3 +64,8 @@ macro_rules! trace {
     };
 }
 pub(crate) use trace;
+
+// Compiles and runs the README examples as doctests.
+#[cfg(doctest)]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

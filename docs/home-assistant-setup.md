@@ -1,13 +1,13 @@
-# Home Assistant + Google Home setup
+# Home Assistant setup
 
 ```
 Pentair ⇄ RS-485 ⇄ ESP32-C6 ──MQTT──▶ Mosquitto (HA add-on) ─▶ Home Assistant ─┬─▶ HA phone app
-                                                                                └─▶ Google Home
+                                                                              
 ```
 
 The controller talks MQTT to a broker running inside Home Assistant (HA). It announces itself with
-**MQTT Discovery**, so HA creates the entities automatically. HA then passes them to the phone app and
-Google Home. No cloud MQTT broker is needed, which also replaces HiveMQ Cloud Serverless (shut down 2026-12-31).
+**MQTT Discovery**, so HA creates the entities automatically. HA then passes them to the phone app.
+No cloud MQTT broker is needed, which also replaces HiveMQ Cloud Serverless (shut down 2026-12-31).
 
 ---
 
@@ -168,7 +168,7 @@ Circuit entity, e.g. `homeassistant/light/pool_controller/circuit_4/config`:
 `"name": "Pool Air Temperature"`, `"unique_id": "pool_controller_air_temp"`, `"value_template": "{{ value_json.air_temp }}"`.
 
 Notes:
-- Lights are MQTT **`light`** entities, not `switch`es, so Google Home shows them as lights and
+- Lights are MQTT **`light`** entities, not `switch`es, so Homei Assistant shows them as lights and
   "turn on the pool light" works.
 - Pentair panels usually report °F. If yours is set to °C, change `unit_of_measurement`. HA converts
   to your display unit either way.
@@ -204,23 +204,7 @@ cargo run --release      # flashes and opens the monitor
      address as the external URL in the companion app.
    - Do **not** port-forward 8123 (HA) or 1883 (MQTT) on your router.
 
-## 6. Google Home
-
-### Option 1: Home Assistant Cloud (simplest)
-1. **Settings → Home Assistant Cloud**: sign up and log in.
-2. Turn on **Google Assistant**. Under **Settings → Voice assistants → Expose**, expose only
-   *Pool Light*, *Pool Pump* and the temperature sensors.
-   - For the pump, consider leaving *Require PIN / secure devices* on, or not exposing it, so
-     the pump can't be switched by voice accidentally.
-3. In the **Google Home app**: *Devices → Add → Works with Google Home →* search **Home Assistant Cloud by Nabu Casa** → sign in.
-4. Assign the devices to a room (for example *Backyard*). Try: "Hey Google, turn on the pool light" or "What's the pool water temperature?"
-
-### Option 2: Manual Google Assistant integration (free, more work)
-You need a Google Cloud / Actions project, account linking, and a public HTTPS URL for HA.
-Follow https://www.home-assistant.io/integrations/google_assistant/. Expect about an hour of setup, and the
-integration can break when Google changes things.
-
-## 7. Example automations
+## 6. Example automations
 
 Pump schedule (**Settings → Automations → Create → Edit in YAML**):
 
@@ -257,7 +241,7 @@ actions:
 The Pentair panel keeps its own interlocks (heater requires pump, freeze protection). Automations
 should only send on/off requests and never try to bypass them.
 
-## 8. Troubleshooting
+## 7. Troubleshooting
 
 | Symptom | Check |
 |---|---|
