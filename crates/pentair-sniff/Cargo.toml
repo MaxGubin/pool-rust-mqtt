@@ -1,0 +1,12 @@
+[package]
+name = "pentair-sniff"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Decode Pentair RS-485 traffic from logs, raw captures or a live serial port"
+
+[dependencies]
+pentair = { path = "../pentair", features = ["std"] }
+clap = { version = "4.5", features = ["derive"] }
+# No libudev: ports are opened by path, enumeration isn't needed.
+serialport = { version = "4", default-features = false }

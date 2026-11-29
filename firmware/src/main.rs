@@ -1,0 +1,259 @@
+use esp_idf_svc::{
+  eventloop::EspSystemEventLoop,
+  hal::{
+    peripherals::Peripherals,
+    uart::{UartConfig, UartDriver},
+  },
+  mqtt::client::{EspMqttClient, EventPayload},
+  nvs::EspDefaultNvsPartition,
+  wifi::{AuthMethod, ClientConfiguration, Configuration, EspWifi},
+};
+use log::*;
+use pentair::TxOutcome;
+use std::{
+  sync::{Arc, Mutex, mpsc},
+  time::{Duration, Instant},
+};
+
+pub mod bus;
+pub mod circuits;
+pub mod mqtt;
+pub mod pool_state;
+pub mod status_led;
+
+use bus::{BusEvent, BusRequest};
+use circuits::{Body, CircuitTable};
+use pool_state::PoolState;
+
+const WIFI_SSID: &str = env!("WIFI_SSID");
+const WIFI_PW: &str = env!("WIFI_PW");
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+  esp_idf_svc::sys::link_patches();
+  esp_idf_svc::log::EspLogger::initialize_default();
+  log::set_max_level(log::LevelFilter::Debug);
+  unsafe {
+    esp_idf_svc::sys::esp_log_level_set(b"*\0".as_ptr() as *const _, 4);
+  }
+
+  info!("Initializing Peripherals...");
+  let peripherals = Peripherals::take()?;
+  // Red until Wi-Fi, MQTT and the bus are up; see status_led.rs.
+  status_led::spawn(peripherals.pins.gpio8);
+  let sys_loop = EspSystemEventLoop::take()?;
+  let nvs = EspDefaultNvsPartition::take()?;
+
+  // 1. Initialize Wi-Fi
+  info!("Connecting to Wi-Fi SSID: {}", WIFI_SSID);
+  let mut wifi = EspWifi::new(peripherals.modem, sys_loop, Some(nvs))?;
+  wifi.set_configuration(&Configuration::Client(ClientConfiguration {
+    ssid: WIFI_SSID.try_into().unwrap(),
+    password: WIFI_PW.try_into().unwrap(),
+    auth_method: AuthMethod::WPA2Personal,
+    ..Default::default()
+  }))?;
+
+  // Set DHCP hostname
+  use esp_idf_svc::handle::RawHandle;
+  let netif_handle = wifi.sta_netif().handle();
+  unsafe {
+    if let Ok(hostname) = std::ffi::CString::new("pool-controller") {
+      let err = esp_idf_svc::sys::esp_netif_set_hostname(netif_handle, hostname.as_ptr());
+      if err != 0 {
+        warn!("Failed to set DHCP hostname: {}", err);
+      } else {
+        info!("DHCP Hostname set to 'pool-controller'");
+      }
+    }
+  }
+
+  wifi.start()?;
+  wifi.connect()?;
+
+  info!("Waiting for Wi-Fi DHCP IP...");
+  while !wifi.is_connected()? || wifi.sta_netif().get_ip_info()?.ip.is_unspecified() {
+    std::thread::sleep(Duration::from_millis(500));
+  }
+  info!("Wi-Fi Connected! IP: {:?}", wifi.sta_netif().get_ip_info()?);
+  status_led::set_wifi(true);
+
+  // Unique MQTT client id: a second client with the same id would keep kicking this one off.
+  let mac = wifi.sta_netif().get_mac()?;
+  let client_id = format!("pool-controller-{:02x}{:02x}{:02x}", mac[3], mac[4], mac[5]);
+
+  // Spawn a background thread to monitor Wi-Fi status and reconnect if needed
+  std::thread::spawn(move || {
+    loop {
+      std::thread::sleep(Duration::from_secs(5));
+      match wifi.is_connected() {
+        Ok(false) => {
+          status_led::set_wifi(false);
+          warn!("Wi-Fi disconnected! Attempting to reconnect...");
+          if let Err(err) = wifi.connect() {
+            error!("Failed to trigger Wi-Fi reconnection: {:?}", err);
+          }
+        }
+        Ok(true) => status_led::set_wifi(true),
+        Err(err) => {
+          error!("Error checking Wi-Fi status: {:?}", err);
+        }
+      }
+    }
+  });
+
+  // 2. Initialize UART1 for the RS-485 transceiver.
+  // GPIO16/17 are the UART0 console pins on the ESP32-C6 (labelled TX/RX on the Super Mini),
+  // so we use GPIO22/23, which have no boot/strapping/USB role.
+  info!("Initializing UART...");
+  // RX buffer ≥ 256 bytes: survives a ~250 ms stall of the bus thread at 9600 baud.
+  let config = UartConfig::new().baudrate(9600.into()).rx_fifo_size(256);
+  let uart = UartDriver::new(
+    peripherals.uart1,
+    peripherals.pins.gpio22, // TX -> RS-485 DI
+    peripherals.pins.gpio23, // RX <- RS-485 RO
+    Option::<esp_idf_svc::hal::gpio::AnyIOPin>::None,
+    Option::<esp_idf_svc::hal::gpio::AnyIOPin>::None,
+    &config,
+  )?;
+
+  // 3. Initialize MQTT client (local Mosquitto shared with Home Assistant)
+  info!(
+    "Connecting to MQTT broker {} as {} (client id {})",
+    mqtt::MQTT_URL,
+    mqtt::MQTT_USER,
+    client_id
+  );
+  let mqtt_config = mqtt::client_configuration(&client_id);
+  let (client, mut connection) = EspMqttClient::new(mqtt::MQTT_URL, &mqtt_config)?;
+  let client = Arc::new(Mutex::new(client));
+  let client_clone = client.clone();
+  // Circuit table read from the controller: written by the publisher loop, read by the MQTT
+  // thread (command validation, discovery after reconnect).
+  let circuits: Arc<Mutex<Option<CircuitTable>>> = Arc::new(Mutex::new(None));
+  let circuits_mqtt = circuits.clone();
+
+  // Channels: MQTT → bus (commands), bus → MQTT (status, results, diagnostics).
+  // The bus thread never locks the MQTT client.
+  let (cmd_tx, cmd_rx) = mpsc::channel::<BusRequest>();
+  let (event_tx, event_rx) = mpsc::channel::<BusEvent>();
+  bus::spawn(uart, cmd_rx, event_tx);
+
+  // Spawn a background thread to process MQTT connection events and incoming messages
+  std::thread::spawn(move || {
+    let client = client_clone;
+    loop {
+      match connection.next() {
+        Ok(event) => match event.payload() {
+          EventPayload::Connected(_) => {
+            status_led::set_mqtt(true);
+            info!(
+              "MQTT connected. Publishing subscriptions and discovery in a background thread..."
+            );
+            // Done off this thread: the client calls block until the event loop (this thread)
+            // processes their events, so calling them here could deadlock.
+            let client_setup = client.clone();
+            let table = circuits_mqtt.lock().ok().and_then(|t| t.clone());
+            std::thread::spawn(move || {
+              mqtt::on_connected(&mut client_setup.lock().unwrap(), table.as_ref())
+            });
+          }
+          EventPayload::Disconnected => {
+            status_led::set_mqtt(false);
+            warn!("MQTT disconnected from broker!");
+          }
+          EventPayload::Subscribed(_) => {
+            info!("MQTT subscription confirmed by broker.");
+          }
+          EventPayload::Received { topic, data, .. } => {
+            let topic = topic.unwrap_or("");
+            info!("Received command on topic '{}': {:?}", topic, data);
+
+            if topic == mqtt::TOPIC_BODY_SET {
+              match Body::parse(data) {
+                Some(body) => {
+                  if cmd_tx.send(BusRequest::Body(body)).is_err() {
+                    error!("Bus thread is not running; command dropped");
+                  }
+                }
+                None => {
+                  warn!("Ignoring invalid payload on '{}' (expected Pool, Spa or Off)", topic)
+                }
+              }
+              continue;
+            }
+
+            let Some(state) = mqtt::parse_switch_payload(data) else {
+              warn!("Ignoring invalid payload on '{}' (expected ON or OFF)", topic);
+              continue;
+            };
+            let result = match circuits_mqtt.lock() {
+              Ok(table) => mqtt::command_for(topic, state, table.as_ref()),
+              Err(_) => Err(mqtt::CommandRefused::NoCircuitTable),
+            };
+            match result {
+              Ok(cmd) => {
+                info!("Sending {:?} to the bus thread", cmd);
+                if cmd_tx.send(BusRequest::Command(cmd)).is_err() {
+                  error!("Bus thread is not running; command dropped");
+                }
+              }
+              Err(why) => warn!("Ignoring command on '{}': {:?}", topic, why),
+            }
+          }
+          _ => {}
+        },
+        Err(err) => {
+          status_led::set_mqtt(false);
+          error!("MQTT connection next() returned error: {:?}. Retrying in 2 seconds...", err);
+          std::thread::sleep(Duration::from_secs(2));
+        }
+      }
+    }
+  });
+
+  // 4. Publisher: turns bus events into MQTT messages.
+  info!("Pool controller running.");
+  let mut pool_state = PoolState::default();
+  loop {
+    match event_rx.recv_timeout(Duration::from_secs(1)) {
+      Ok(BusEvent::Status(status)) => pool_state.update(status),
+      Ok(BusEvent::CommandDone { cmd, outcome }) => {
+        if !matches!(outcome, TxOutcome::Acked { .. }) {
+          status_led::command_failed();
+          let payload = mqtt::command_result_json(&cmd, &outcome);
+          mqtt::publish(&client, mqtt::TOPIC_COMMAND_RESULT, false, &payload);
+        }
+      }
+      Ok(BusEvent::Circuits(table)) => {
+        if let Ok(mut c) = circuits.lock() {
+          *c = Some(table.clone());
+        }
+        match client.lock() {
+          Ok(mut c) => mqtt::publish_circuit_discovery(&mut c, &table),
+          Err(_) => error!("MQTT client mutex poisoned; circuit discovery not published"),
+        }
+      }
+      Ok(BusEvent::BodyFailed { target, reason }) => {
+        status_led::command_failed();
+        let payload = mqtt::body_result_json(target, reason);
+        mqtt::publish(&client, mqtt::TOPIC_COMMAND_RESULT, false, &payload);
+      }
+      Ok(BusEvent::Diag { framer, traffic, link }) => {
+        let payload = mqtt::diag_json(&framer, &traffic, &link);
+        info!("Bus diagnostics: {}", payload);
+        mqtt::publish(&client, mqtt::TOPIC_DIAG, true, &payload);
+      }
+      Err(mpsc::RecvTimeoutError::Timeout) => {}
+      Err(mpsc::RecvTimeoutError::Disconnected) => {
+        error!("Bus thread stopped; restarting");
+        std::thread::sleep(Duration::from_secs(1));
+        // SAFETY: plain FFI call; reboots the chip.
+        unsafe { esp_idf_svc::sys::esp_restart() };
+      }
+    }
+    if let Some(payload) = pool_state.due(Instant::now()) {
+      info!("Publishing state: {}", payload);
+      mqtt::publish(&client, mqtt::TOPIC_STATE, true, &payload);
+    }
+  }
+}

@@ -1,5 +1,9 @@
 target
 .scripts
 .embuild
-*.lock
 *.log
+
+# Home Assistant / Mosquitto: config templates are in server/, data lives in $POOL_SERVER_DIR.
+server/.env
+/homeassistant/
+/mosquitto/

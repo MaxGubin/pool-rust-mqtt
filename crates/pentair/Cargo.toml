@@ -1,0 +1,18 @@
+[package]
+name = "pentair"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Pentair RS-485 protocol: framing, decoding, commands and link layer (no_std)"
+
+[features]
+default = []
+std = []          # impl std::error::Error for error types; nothing else
+
+[dependencies]
+heapless = "0.8"  # fixed-capacity Vec / Deque, no allocator needed
+log = { version = "0.4", default-features = false, optional = true }   # trace logging in Framer/Link
+
+[dev-dependencies]
+hex = "0.4"
+proptest = "1"
