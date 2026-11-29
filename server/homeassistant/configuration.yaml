@@ -1,0 +1,15 @@
+
+# Loads default set of integrations. Do not remove.
+default_config:
+
+# Load frontend themes from the themes folder
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+# Reverse proxy (server/caddy): HA 2026.x configures HTTP in the UI, not here. A `http:` block
+# in this file is ignored. Set it under Settings > System > Network > HTTP server:
+#   Use X-Forwarded-For: on    Trusted proxies: 127.0.0.1, ::1

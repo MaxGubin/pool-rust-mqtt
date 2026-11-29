@@ -1,0 +1,10 @@
+# HTTPS front end for Home Assistant. DUCKDNS_SUBDOMAIN and DUCKDNS_TOKEN come from server/.env.
+# Caddy runs on the host network, so Home Assistant is at 127.0.0.1:8123 and HA must trust
+# 127.0.0.1 as a proxy (Settings > System > Network > HTTP server).
+{$DUCKDNS_SUBDOMAIN}.duckdns.org {
+	tls {
+		dns duckdns {$DUCKDNS_TOKEN}
+	}
+	encode zstd gzip
+	reverse_proxy 127.0.0.1:8123
+}

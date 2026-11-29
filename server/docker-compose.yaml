@@ -1,0 +1,64 @@
+# Home Assistant + Mosquitto for the pool controller.
+#
+# Only configuration lives in git. Everything the containers write (HA database, auth,
+# secrets.yaml, the MQTT password file, logs) lives in $POOL_SERVER_DIR, outside the repo.
+# Set it in server/.env (copy .env.example). First time: ./setup.sh. See README.md.
+name: pool-server
+
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    container_name: homeassistant
+    network_mode: host          # needed for discovery (mDNS, Google, Matter later)
+    privileged: true
+    volumes:
+      - ${POOL_SERVER_DIR:?set POOL_SERVER_DIR in server/.env}/homeassistant:/config
+      - /etc/localtime:/etc/localtime:ro
+      - /run/dbus:/run/dbus:ro
+    environment:
+      - TZ=${TZ:-America/Los_Angeles}
+    restart: unless-stopped
+
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mosquitto
+    ports:
+      - "1883:1883"
+    volumes:
+      # Broker config from git (read-only); password file, persistence and logs from the data dir.
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ${POOL_SERVER_DIR:?set POOL_SERVER_DIR in server/.env}/mosquitto/passwd:/mosquitto/config/passwd
+      - ${POOL_SERVER_DIR:?set POOL_SERVER_DIR in server/.env}/mosquitto/data:/mosquitto/data
+      - ${POOL_SERVER_DIR:?set POOL_SERVER_DIR in server/.env}/mosquitto/log:/mosquitto/log
+    restart: unless-stopped
+
+  # Keeps <DUCKDNS_SUBDOMAIN>.duckdns.org pointing at this network's public IP (checks every 5 min).
+  # Optional: starts only with COMPOSE_PROFILES=remote in server/.env.
+  duckdns:
+    image: lscr.io/linuxserver/duckdns:latest
+    container_name: duckdns
+    profiles: [remote]
+    environment:
+      - SUBDOMAINS=${DUCKDNS_SUBDOMAIN:-}
+      - TOKEN=${DUCKDNS_TOKEN:-}
+      - TZ=${TZ:-America/Los_Angeles}
+      - UPDATE_IP=ipv4
+      - LOG_FILE=false
+    restart: unless-stopped
+
+  # HTTPS reverse proxy for remote access to Home Assistant (forward TCP 443 on the router).
+  # Certificate via DuckDNS DNS-01; see caddy/Caddyfile. Same optional profile as duckdns.
+  caddy:
+    build: ./caddy
+    image: pool-server-caddy
+    container_name: caddy
+    profiles: [remote]
+    network_mode: host          # reaches HA on 127.0.0.1:8123; listens on 443 (and 80 → redirect)
+    environment:
+      - DUCKDNS_SUBDOMAIN=${DUCKDNS_SUBDOMAIN:-}
+      - DUCKDNS_TOKEN=${DUCKDNS_TOKEN:-}
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${POOL_SERVER_DIR:?set POOL_SERVER_DIR in server/.env}/caddy/data:/data
+      - ${POOL_SERVER_DIR:?set POOL_SERVER_DIR in server/.env}/caddy/config:/config
+    restart: unless-stopped
