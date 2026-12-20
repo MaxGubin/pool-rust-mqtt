@@ -38,7 +38,7 @@ const LEGACY_DISCOVERY_TOPICS: [&str; 2] = [
 ];
 /// Bus diagnostics, retained JSON every 60 s.
 pub const TOPIC_DIAG: &str = "pool/diag";
-/// Failed commands (timed out / rejected).
+/// Failed commands (timed out / rejected / refused).
 pub const TOPIC_COMMAND_RESULT: &str = "pool/command/result";
 
 const PAYLOAD_ONLINE: &[u8] = b"online";
@@ -279,6 +279,18 @@ pub fn command_result_json(cmd: &AnyCommand, outcome: &TxOutcome) -> String {
     AnyCommand::GetCustomName(c) => format!(r#""get_custom_name":{}"#, c.slot),
   };
   format!(r#"{{{what},"outcome":"{name}","attempts":{attempts}}}"#)
+}
+
+/// `pool/command/result` payload for a circuit command refused before it reached the bus.
+pub fn refused_result_json(topic: &str, on: bool, why: &CommandRefused) -> String {
+  let circuit = circuit_from_topic(topic).map_or("null".to_string(), |c| c.0.to_string());
+  let reason = match why {
+    CommandRefused::UnknownTopic => "unknown_topic",
+    CommandRefused::NoCircuitTable => "no_circuit_table",
+    CommandRefused::UnknownCircuit(_) => "unknown_circuit",
+    CommandRefused::ReadOnly(_) => "read_only",
+  };
+  format!(r#"{{"circuit":{circuit},"on":{on},"outcome":"refused","reason":"{reason}"}}"#)
 }
 
 /// `pool/command/result` payload for a "Pool / Spa" selection that failed.

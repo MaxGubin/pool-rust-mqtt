@@ -2,7 +2,7 @@
 //!
 //! | Colour | Meaning |
 //! |---|---|
-//! | Red | Error: Wi-Fi down, MQTT disconnected, no controller status for 10 s, or a command failed in the last 10 s |
+//! | Red | Error: Wi-Fi down, MQTT disconnected, no controller status for 10 s, the controller answers none of our requests (we can't transmit), or a command failed or was refused in the last 10 s |
 //! | Blue | Executing a command (a circuit command or a Pool/Spa change in progress); shown for at least 1 s |
 //! | Green | Everything OK |
 //!
@@ -48,6 +48,7 @@ static WIFI_OK: AtomicBool = AtomicBool::new(false);
 static MQTT_OK: AtomicBool = AtomicBool::new(false);
 static BUS_SEEN: AtomicBool = AtomicBool::new(false);
 static LAST_BUS_STATUS_MS: AtomicU32 = AtomicU32::new(0);
+static BUS_TX_FAILED: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
 static BUSY_HOLD_UNTIL_MS: AtomicU32 = AtomicU32::new(0);
 static ERROR_UNTIL_MS: AtomicU32 = AtomicU32::new(0);
@@ -82,6 +83,12 @@ pub fn bus_status_received() {
   BUS_SEEN.store(true, Relaxed);
 }
 
+/// Whether our requests go unanswered: the controller is heard but nothing we send is acknowledged,
+/// which usually means the RS-485 transmit path (DI, DE/RE, the module) is broken.
+pub fn set_bus_tx_failed(failed: bool) {
+  BUS_TX_FAILED.store(failed, Relaxed);
+}
+
 /// Whether a command is being executed. Going idle keeps blue for [`BUSY_MIN_MS`].
 pub fn set_busy(busy: bool) {
   let was = BUSY.swap(busy, Relaxed);
@@ -90,7 +97,7 @@ pub fn set_busy(busy: bool) {
   }
 }
 
-/// A command timed out or was rejected: red for [`ERROR_HOLD_MS`].
+/// A command timed out, was rejected, or was refused: red for [`ERROR_HOLD_MS`].
 pub fn command_failed() {
   ERROR_UNTIL_MS.store(now_ms().wrapping_add(ERROR_HOLD_MS), Relaxed);
 }
@@ -123,6 +130,8 @@ fn current(now: u32) -> (Color, &'static str) {
     || elapsed(now, LAST_BUS_STATUS_MS.load(Relaxed)) > BUS_TIMEOUT_MS
   {
     (Color::Red, "no controller status")
+  } else if BUS_TX_FAILED.load(Relaxed) {
+    (Color::Red, "no replies to our requests")
   } else if before(now, ERROR_UNTIL_MS.load(Relaxed)) {
     (Color::Red, "command failed")
   } else if BUSY.load(Relaxed) || before(now, BUSY_HOLD_UNTIL_MS.load(Relaxed)) {

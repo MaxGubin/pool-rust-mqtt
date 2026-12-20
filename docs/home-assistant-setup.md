@@ -85,8 +85,12 @@ With this, HA shows the entities as *unavailable* when the ESP is off, instead o
 ```
 
 - The ESP subscribes to `pool/circuit/+/set` with **QoS 1** and accepts only `ON` / `OFF`.
-- Commands are refused (logged) until the circuit table has been read, and for circuits that are
-  hidden or read-only.
+- Commands are refused until the circuit table has been read, and for circuits that are
+  hidden or read-only. A refused command is logged, turns the status LED red for 10 s, and is published to
+  `pool/command/result`, e.g. `{"circuit":4,"on":true,"outcome":"refused","reason":"no_circuit_table"}`
+  (`reason`: `no_circuit_table`, `unknown_circuit`, `read_only` or `unknown_topic`).
+- If the controller answers none of the circuit probe's requests, the ESP is hearing the bus but can't
+  transmit (RS-485 module, DI wiring or DE/RE). The status LED stays red until a request is acknowledged.
 
 ### 3.4 Discovery messages
 

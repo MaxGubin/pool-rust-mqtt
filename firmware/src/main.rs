@@ -136,6 +136,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   // The bus thread never locks the MQTT client.
   let (cmd_tx, cmd_rx) = mpsc::channel::<BusRequest>();
   let (event_tx, event_rx) = mpsc::channel::<BusEvent>();
+  // The MQTT thread reports refused commands through the publisher loop: publishing from the
+  // event-loop thread itself could deadlock (see the Connected handler).
+  let refused_tx = event_tx.clone();
   bus::spawn(uart, cmd_rx, event_tx);
 
   // Spawn a background thread to process MQTT connection events and incoming messages
@@ -197,7 +200,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                   error!("Bus thread is not running; command dropped");
                 }
               }
-              Err(why) => warn!("Ignoring command on '{}': {:?}", topic, why),
+              Err(why) => {
+                warn!("Ignoring command on '{}': {:?}", topic, why);
+                status_led::command_failed();
+                let _ = refused_tx.send(BusEvent::CommandRefused {
+                  topic: topic.to_string(),
+                  on: state,
+                  why,
+                });
+              }
             }
           }
           _ => {}
@@ -236,6 +247,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
       Ok(BusEvent::BodyFailed { target, reason }) => {
         status_led::command_failed();
         let payload = mqtt::body_result_json(target, reason);
+        mqtt::publish(&client, mqtt::TOPIC_COMMAND_RESULT, false, &payload);
+      }
+      Ok(BusEvent::CommandRefused { topic, on, why }) => {
+        let payload = mqtt::refused_result_json(&topic, on, &why);
         mqtt::publish(&client, mqtt::TOPIC_COMMAND_RESULT, false, &payload);
       }
       Ok(BusEvent::Diag { framer, traffic, link }) => {

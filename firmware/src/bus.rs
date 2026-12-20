@@ -23,6 +23,7 @@ use pentair::{
 
 use crate::{
   circuits::{Body, CircuitTable, MAX_CIRCUIT},
+  mqtt::CommandRefused,
   status_led,
 };
 
@@ -106,6 +107,9 @@ pub enum BusEvent {
   Circuits(CircuitTable),
   /// A "Pool / Spa" selection was not reached (timeout, or panel in service mode).
   BodyFailed { target: Body, reason: &'static str },
+  /// Not from the bus: the MQTT thread refused a circuit command before it reached the bus.
+  /// Sent here because the MQTT thread can't publish itself (see `main.rs`).
+  CommandRefused { topic: String, on: bool, why: CommandRefused },
 }
 
 /// Drives Pool/Spa toward the selected [`Body`]: one command at a time, re-evaluated against
@@ -196,6 +200,8 @@ struct Prober {
   names_queued: bool,
   /// Requests in this round that got no reply.
   failed: u32,
+  /// Requests in this round that were acknowledged.
+  acked: u32,
   /// When to start the next round. `None`: wait for the first controller status.
   next_round: Option<Instant>,
   /// The table changed since it was last sent.
@@ -211,6 +217,7 @@ impl Prober {
       running: false,
       names_queued: false,
       failed: 0,
+      acked: 0,
       next_round: None,
       dirty: false,
     }
@@ -241,7 +248,9 @@ impl Prober {
   fn on_done(&mut self, id: TxId, outcome: TxOutcome) {
     if self.pending == Some(id) {
       self.pending = None;
-      if !matches!(outcome, TxOutcome::Acked { .. }) {
+      if matches!(outcome, TxOutcome::Acked { .. }) {
+        self.acked += 1;
+      } else {
         self.failed += 1;
       }
     }
@@ -255,6 +264,7 @@ impl Prober {
       self.running = true;
       self.names_queued = false;
       self.failed = 0;
+      self.acked = 0;
       self.next_round = None;
       self.todo = (1..=MAX_CIRCUIT)
         .rev()
@@ -282,6 +292,15 @@ impl Prober {
         return None;
       } else if self.running {
         self.running = false;
+        if self.failed > 0 && self.acked == 0 {
+          // The controller is heard (the probe starts on its first status) but answers nothing.
+          error!(
+            "Circuit probe: none of {} request(s) answered; check the RS-485 transmit path \
+             (DI on GPIO22, DE/RE, the module)",
+            self.failed
+          );
+          status_led::set_bus_tx_failed(true);
+        }
         if self.failed > 0 {
           warn!(
             "Circuit probe: {} request(s) unanswered, {} circuit(s) known; retrying in {} s",
@@ -355,6 +374,9 @@ fn run(uart: UartDriver<'static>, commands: Receiver<BusRequest>, events: Sender
         }
         Event::Message(msg) => prober.on_message(msg),
         Event::CommandDone { id, cmd, outcome } => {
+          if matches!(outcome, TxOutcome::Acked { .. }) {
+            status_led::set_bus_tx_failed(false);
+          }
           let was_body_command = body.on_done(*id, *outcome, &events);
           if was_body_command {
           } else if matches!(cmd, AnyCommand::SetCircuit(_)) {
