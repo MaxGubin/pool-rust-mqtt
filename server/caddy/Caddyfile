@@ -8,3 +8,12 @@
 	encode zstd gzip
 	reverse_proxy 127.0.0.1:8123
 }
+
+# HTTPS frontend for other services
+feeds.{$DUCKDNS_SUBDOMAIN}.duckdns.org {
+        tls {
+                dns duckdns {$DUCKDNS_TOKEN}
+        }
+        encode zstd gzip
+        reverse_proxy 127.0.0.1:8080
+}

@@ -133,6 +133,12 @@ fn discovery_messages() -> Vec<(String, String)> {
         r#"{{"name":"Pool Air Temperature","unique_id":"pool_controller_air_temp","device_class":"temperature","state_class":"measurement","unit_of_measurement":"°F","state_topic":"{TOPIC_STATE}","value_template":"{{{{ value_json.air_temp }}}}","availability_topic":"{TOPIC_AVAILABILITY}",{DEVICE}}}"#
       ),
     ),
+    (
+      "homeassistant/sensor/pool_controller/solar_temp/config",
+      format!(
+        r#"{{"name":"Pool Solar Temperature","unique_id":"pool_controller_solar_temp","device_class":"temperature","state_class":"measurement","unit_of_measurement":"°F","state_topic":"{TOPIC_STATE}","value_template":"{{{{ value_json.solar_temp }}}}","availability_topic":"{TOPIC_AVAILABILITY}",{DEVICE}}}"#
+      ),
+    ),
   ]
   .into_iter()
   .map(|(t, p)| (t.to_string(), p))

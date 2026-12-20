@@ -13,3 +13,62 @@ scene: !include scenes.yaml
 # Reverse proxy (server/caddy): HA 2026.x configures HTTP in the UI, not here. A `http:` block
 # in this file is ignored. Set it under Settings > System > Network > HTTP server:
 #   Use X-Forwarded-For: on    Trusted proxies: 127.0.0.1, ::1
+
+# Google Home (docs/home-assistant-setup.md). DRAFT, not active yet. Before enabling:
+#   1. Create the Cloud-to-cloud project at console.home.google.com and set project_id below.
+#   2. Save the service account key as SERVICE_ACCOUNT.json next to this file (in
+#      $POOL_SERVER_DIR/homeassistant, never in git). If the file is missing, HA rejects the
+#      whole config, so delete the service_account and report_state lines until it exists.
+#   3. Copy this file to $POOL_SERVER_DIR/homeassistant/ and restart HA.
+# Only the entities listed here are exposed. Diagnostic sensors and the read-only Pool / Spa
+# circuit sensors (binary_sensor.*) are left out: Google has no matching device type for them.
+google_assistant:
+  project_id: poolcontroller                        # Project ID from the Google Home Developer Console
+  service_account: !include SERVICE_ACCOUNT.json
+  report_state: true                           # push temperature/state changes to Google
+  expose_by_default: false
+  entity_config:
+    # Pool / Spa body selection (shown as a "mode" in Google)
+    select.backyard_pool_controller_pool_spa:
+      name: Pool Mode
+      room: Pool
+    # Circuits
+    switch.backyard_pool_controller_jets:
+      name: Spa Jets
+      room: Pool
+    switch.backyard_pool_controller_cleaner:
+      name: Pool Cleaner
+      room: Pool
+    switch.backyard_pool_controller_edge_pump_3:
+      name: Edge Pump
+      room: Pool
+    switch.backyard_pool_controller_edge_pump_11:
+      name: Edge Pump Two
+      room: Pool
+    switch.backyard_pool_controller_edge_pump2:
+      name: Edge Pump Three
+      room: Pool
+    light.backyard_pool_controller_pool_light:
+      name: Pool Light
+      room: Pool
+    light.backyard_pool_controller_spa_light:
+      name: Spa Light
+      room: Pool
+    light.backyard_pool_controller_yard_light:
+      name: Yard Light
+      room: Backyard
+    light.backyard_pool_controller_tree_lites:
+      name: Tree Lights
+      room: Backyard
+    # Temperatures (read-only; ask "what's the pool water temperature?")
+    sensor.pool_controller_pool_water_temperature:
+      name: Pool Water Temperature
+      room: Pool
+    sensor.pool_controller_pool_air_temperature:
+      name: Pool Air Temperature
+      room: Pool
+    # Not created yet: appears after flashing the firmware with the solar sensor. Check the
+    # actual entity ID in Settings > Entities and fix this line if it differs.
+    sensor.backyard_pool_controller_pool_solar_temperature:
+      name: Solar Temperature
+      room: Pool

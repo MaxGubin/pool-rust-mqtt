@@ -167,6 +167,9 @@ Circuit entity, e.g. `homeassistant/light/pool_controller/circuit_4/config`:
 `homeassistant/sensor/pool_controller/air_temp/config`: same as the water temperature sensor, with
 `"name": "Pool Air Temperature"`, `"unique_id": "pool_controller_air_temp"`, `"value_template": "{{ value_json.air_temp }}"`.
 
+`homeassistant/sensor/pool_controller/solar_temp/config`: same again, with
+`"name": "Pool Solar Temperature"`, `"unique_id": "pool_controller_solar_temp"`, `"value_template": "{{ value_json.solar_temp }}"`.
+
 Notes:
 - Lights are MQTT **`light`** entities, not `switch`es, so Homei Assistant shows them as lights and
   "turn on the pool light" works.
