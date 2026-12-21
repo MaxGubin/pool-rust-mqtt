@@ -12,6 +12,7 @@
 
 use crate::{
   address::{Address, Device},
+  clock::{DateTime, GetDateTime, SetDateTime},
   command::SetCircuit,
   config::{CircuitConfig, CustomName, GetCircuitConfig, GetCustomName},
   error::DecodeError,
@@ -52,6 +53,20 @@ pub enum Message {
     from: Address,
     /// The request.
     cmd: GetCustomName,
+  },
+  /// Action 5 from the controller: its date and time (reply to [`GetDateTime`]).
+  DateTime(DateTime),
+  /// Action 197 sent to the controller by a remote (or by us, echoed back).
+  GetDateTime {
+    /// Sender of the request.
+    from: Address,
+  },
+  /// Action 133 sent to the controller by a remote (or by us, echoed back).
+  SetDateTime {
+    /// Sender of the command.
+    from: Address,
+    /// The command.
+    cmd: SetDateTime,
   },
   /// Action 7 *from* a pump (15-byte payload). The controller's 0-byte request is `Other`.
   PumpStatus {
@@ -168,6 +183,9 @@ pub fn decode(frame: Frame) -> Message {
     .or_else(|| {
       try_decode::<GetCustomName>(&frame, |cmd| Message::GetCustomName { from: src, cmd })
     })
+    .or_else(|| try_decode::<DateTime>(&frame, Message::DateTime))
+    .or_else(|| try_decode::<GetDateTime>(&frame, |_| Message::GetDateTime { from: src }))
+    .or_else(|| try_decode::<SetDateTime>(&frame, |cmd| Message::SetDateTime { from: src, cmd }))
     .or_else(|| {
       let pump = match src.device() {
         Device::Pump(n) => n,

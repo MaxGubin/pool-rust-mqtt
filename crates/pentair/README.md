@@ -29,13 +29,16 @@ UART bytes ─▶ Framer ─▶ Frame ─▶ decode ─▶ Message ─┬─▶ 
   - pump status;
   - ACKs;
   - circuit commands;
-  - circuit configuration and custom names.
+  - circuit configuration and custom names;
+  - the panel's date and time, and requests to read or set it.
 
   Anything unknown becomes `Message::Other` with a reason. It is never an error.
 - **Commands:**
   - `SetCircuit` turns a circuit on or off.
   - `GetCircuitConfig` and `GetCustomName` read the panel's circuit list: function such as Light or
     IntelliBrite, and names such as "POOL LIGHT".
+  - `GetDateTime` reads the panel's date and time. `SetDateTime` sets them; build it with
+    `DateTime::new`, which checks the date and fills in the day of week.
   - The `Link` layer waits for a quiet bus, transmits, matches the reply, retries on timeout, and
     refuses commands while the panel is in service mode.
 - **`Driver`** connects everything to your `Transport` (read, write, flush) and `Clock`. You call

@@ -28,6 +28,7 @@
 extern crate std;
 
 pub mod address;
+pub mod clock;
 pub mod command;
 pub mod config;
 pub mod driver;
@@ -40,6 +41,7 @@ pub mod pump;
 pub mod status;
 
 pub use address::{Address, Device};
+pub use clock::{DateTime, GetDateTime, SetDateTime};
 pub use command::{AnyCommand, Command, SetCircuit};
 pub use config::{
   CircuitConfig, CircuitFunction, CircuitName, CustomName, GetCircuitConfig, GetCustomName,

@@ -2,6 +2,7 @@
 
 use crate::{
   address::Address,
+  clock::{GetDateTime, SetDateTime},
   config::{GetCircuitConfig, GetCustomName},
   frame::Payload,
   message::Message,
@@ -72,6 +73,10 @@ pub enum AnyCommand {
   GetCircuitConfig(GetCircuitConfig),
   /// [`GetCustomName`].
   GetCustomName(GetCustomName),
+  /// [`GetDateTime`].
+  GetDateTime(GetDateTime),
+  /// [`SetDateTime`].
+  SetDateTime(SetDateTime),
 }
 
 /// Calls `$body` with the inner command bound to `$c`.
@@ -81,6 +86,8 @@ macro_rules! dispatch {
       AnyCommand::SetCircuit($c) => $body,
       AnyCommand::GetCircuitConfig($c) => $body,
       AnyCommand::GetCustomName($c) => $body,
+      AnyCommand::GetDateTime($c) => $body,
+      AnyCommand::SetDateTime($c) => $body,
     }
   };
 }
@@ -92,6 +99,8 @@ impl AnyCommand {
       AnyCommand::SetCircuit(_) => SetCircuit::ACTION,
       AnyCommand::GetCircuitConfig(_) => GetCircuitConfig::ACTION,
       AnyCommand::GetCustomName(_) => GetCustomName::ACTION,
+      AnyCommand::GetDateTime(_) => GetDateTime::ACTION,
+      AnyCommand::SetDateTime(_) => SetDateTime::ACTION,
     }
   }
 
@@ -131,6 +140,18 @@ impl From<GetCircuitConfig> for AnyCommand {
 impl From<GetCustomName> for AnyCommand {
   fn from(c: GetCustomName) -> Self {
     AnyCommand::GetCustomName(c)
+  }
+}
+
+impl From<GetDateTime> for AnyCommand {
+  fn from(c: GetDateTime) -> Self {
+    AnyCommand::GetDateTime(c)
+  }
+}
+
+impl From<SetDateTime> for AnyCommand {
+  fn from(c: SetDateTime) -> Self {
+    AnyCommand::SetDateTime(c)
   }
 }
 

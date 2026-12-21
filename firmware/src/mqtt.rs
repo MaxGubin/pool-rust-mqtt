@@ -277,6 +277,18 @@ pub fn command_result_json(cmd: &AnyCommand, outcome: &TxOutcome) -> String {
     }
     AnyCommand::GetCircuitConfig(c) => format!(r#""get_circuit_config":{}"#, c.circuit.0),
     AnyCommand::GetCustomName(c) => format!(r#""get_custom_name":{}"#, c.slot),
+    AnyCommand::GetDateTime(_) => r#""get_date_time":true"#.to_string(),
+    AnyCommand::SetDateTime(c) => {
+      let t = c.time;
+      format!(
+        r#""set_date_time":"{:04}-{:02}-{:02} {:02}:{:02}""#,
+        t.full_year(),
+        t.month,
+        t.day,
+        t.hour,
+        t.minute
+      )
+    }
   };
   format!(r#"{{{what},"outcome":"{name}","attempts":{attempts}}}"#)
 }
