@@ -1,6 +1,6 @@
 [package]
 name = "pentair"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 license = "MIT"
 description = "Unofficial Pentair RS-485 protocol (EasyTouch/IntelliTouch): framing, decoding, commands and link layer, no_std"
