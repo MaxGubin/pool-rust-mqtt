@@ -17,6 +17,7 @@ use std::{
 
 pub mod bus;
 pub mod circuits;
+pub mod clock_sync;
 pub mod mqtt;
 pub mod ota;
 pub mod pool_state;
@@ -80,6 +81,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   }
   info!("Wi-Fi Connected! IP: {:?}", wifi.sta_netif().get_ip_info()?);
   status_led::set_wifi(true);
+
+  // Network time for the controller clock check (clock_sync.rs). Kept alive for the whole run.
+  let _sntp = match clock_sync::start_sntp() {
+    Ok(sntp) => Some(sntp),
+    Err(err) => {
+      error!("SNTP failed to start: {:?}; the controller clock won't be checked", err);
+      None
+    }
+  };
 
   // Unique MQTT client id: a second client with the same id would keep kicking this one off.
   let mac = wifi.sta_netif().get_mac()?;

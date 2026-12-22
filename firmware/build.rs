@@ -18,9 +18,8 @@ fn main() {
   let dirty =
     git(&["status", "--porcelain", "--", ".", "../crates/pentair"]).is_some_and(|s| !s.is_empty());
   let suffix = if dirty {
-    let secs = std::time::SystemTime::now()
-      .duration_since(std::time::UNIX_EPOCH)
-      .map_or(0, |d| d.as_secs());
+    let secs =
+      std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
     format!(".dirty.{secs}")
   } else {
     String::new()

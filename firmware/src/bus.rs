@@ -3,7 +3,8 @@
 //! The bus thread owns the driver and never touches the MQTT client. Commands arrive over a
 //! channel; status, command results, the circuit table and periodic diagnostics leave over another.
 //!
-//! After the first controller status it reads the circuit configuration (see [`Prober`]).
+//! After the first controller status it reads the circuit configuration (see [`Prober`]), and
+//! keeps the controller's clock right (see [`ClockSync`]).
 
 use std::{
   sync::mpsc::{Receiver, Sender},
@@ -23,6 +24,7 @@ use pentair::{
 
 use crate::{
   circuits::{Body, CircuitTable, MAX_CIRCUIT},
+  clock_sync::ClockSync,
   mqtt::CommandRefused,
   status_led,
 };
@@ -340,6 +342,7 @@ fn run(uart: UartDriver<'static>, commands: Receiver<BusRequest>, events: Sender
   let mut last_diag = Instant::now();
   let mut prober = Prober::new();
   let mut body = BodyControl::new();
+  let mut clock = ClockSync::new();
   // Circuit commands from MQTT still in the link (for the blue status LED).
   let mut user_in_flight = 0u32;
   info!("Pentair bus thread running (address {})", LinkConfig::default().our_addr.0);
@@ -371,14 +374,18 @@ fn run(uart: UartDriver<'static>, commands: Receiver<BusRequest>, events: Sender
         Event::Message(Message::ControllerStatus(_)) => {
           status_led::bus_status_received();
           prober.on_status();
+          clock.on_status();
         }
-        Event::Message(msg) => prober.on_message(msg),
+        Event::Message(msg) => {
+          prober.on_message(msg);
+          clock.on_message(msg);
+        }
         Event::CommandDone { id, cmd, outcome } => {
           if matches!(outcome, TxOutcome::Acked { .. }) {
             status_led::set_bus_tx_failed(false);
           }
           let was_body_command = body.on_done(*id, *outcome, &events);
-          if was_body_command {
+          if was_body_command || clock.on_done(*id, *outcome) {
           } else if matches!(cmd, AnyCommand::SetCircuit(_)) {
             user_in_flight = user_in_flight.saturating_sub(1);
           } else {
@@ -400,6 +407,7 @@ fn run(uart: UartDriver<'static>, commands: Receiver<BusRequest>, events: Sender
     if let Some(table) = prober.poll(&mut driver) {
       let _ = events.send(BusEvent::Circuits(table));
     }
+    clock.poll(&mut driver);
 
     if last_diag.elapsed() >= DIAG_INTERVAL {
       last_diag = Instant::now();

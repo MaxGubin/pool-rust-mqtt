@@ -88,6 +88,24 @@ impl DateTime {
     2000 + self.year as u16
   }
 
+  /// Minutes since 2000-01-01 00:00, for comparing two times (e.g. the panel's with a network
+  /// clock). `None` if the date or time fields are out of range. Ignores the day of week.
+  pub fn minutes_since_2000(&self) -> Option<u32> {
+    let year = self.full_year();
+    if !(1..=12).contains(&self.month)
+      || self.day == 0
+      || self.day > days_in_month(year, self.month)
+      || self.hour > 23
+      || self.minute > 59
+    {
+      return None;
+    }
+    let mut days: u32 = (2000..year).map(|y| if is_leap(y) { 366 } else { 365 }).sum();
+    days += (1..self.month).map(|m| days_in_month(year, m) as u32).sum::<u32>();
+    days += self.day as u32 - 1;
+    Some((days * 24 + self.hour as u32) * 60 + self.minute as u32)
+  }
+
   /// Encodes the 8-byte payload used by actions 5 and 133.
   pub fn payload(&self) -> [u8; DATE_TIME_LEN] {
     [
@@ -272,6 +290,25 @@ mod tests {
   fn too_short() {
     let f = Frame::a5(1, Address::BROADCAST, Address::CONTROLLER, 5, &[15, 10, 8]).unwrap();
     assert!(decode(f).is_malformed());
+  }
+
+  #[test]
+  fn minutes_since_2000() {
+    let m = |y, mo, d, h, mi| DateTime::new(y, mo, d, h, mi, false).unwrap().minutes_since_2000();
+    assert_eq!(m(2000, 1, 1, 0, 0), Some(0));
+    assert_eq!(m(2000, 1, 1, 1, 2), Some(62));
+    assert_eq!(m(2000, 3, 1, 0, 0), Some((31 + 29) * 1440));
+    assert_eq!(m(2001, 1, 1, 0, 0), Some(366 * 1440));
+    // Across midnight and a year end: one minute apart.
+    assert_eq!(m(2026, 12, 31, 23, 59).unwrap() + 1, m(2027, 1, 1, 0, 0).unwrap());
+    assert_eq!(m(2024, 2, 29, 0, 0).unwrap() + 1440, m(2024, 3, 1, 0, 0).unwrap());
+    // Raw values from the wire are checked.
+    let mut t = DateTime::new(2026, 1, 1, 0, 0, false).unwrap();
+    t.month = 13;
+    assert_eq!(t.minutes_since_2000(), None);
+    t.month = 2;
+    t.day = 30;
+    assert_eq!(t.minutes_since_2000(), None);
   }
 
   #[test]

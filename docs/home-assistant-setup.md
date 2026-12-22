@@ -227,6 +227,17 @@ can fix it.
 
 Anyone who can publish to the broker can install firmware, so keep the broker password-protected.
 
+### 3.7 Controller clock
+
+The ESP gets network time (SNTP, `pool.ntp.org`) and keeps the panel's clock right, since the panel
+runs its schedules from it. After the first controller status once network time is available, and then
+every 10,000 statuses (about 5.5 hours), it reads the panel's date and time. If they are more than a minute
+off local time, it sets them and keeps the panel's own DST setting. Results are only logged
+(`Clock sync: …`).
+
+Local time is US Pacific by default. For another zone, set a POSIX TZ string when building, e.g.
+`export POOL_TZ="EST5EDT,M3.2.0,M11.1.0"`.
+
 ## 4. Check it in Home Assistant
 
 1. **Settings → Devices & services → MQTT → Devices → Pool Controller**. It should list the circuits from the
