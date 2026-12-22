@@ -10,6 +10,7 @@ esp-idf-svc = { version = "0.52.1", features = ["critical-section", "embassy-tim
 log = { version = "0.4", default-features = false }
 embassy-time = { version = "0.5", features = ["generic-queue-16"] }
 pentair = { path = "../crates/pentair", features = ["std", "log"] }
+sha2 = { version = "0.10", default-features = false }
 
 [build-dependencies]
 embuild = { version = "0.33", features = ["espidf"] }

@@ -32,6 +32,19 @@ services:
       - ${POOL_SERVER_DIR:?set POOL_SERVER_DIR in server/.env}/mosquitto/log:/mosquitto/log
     restart: unless-stopped
 
+  # LAN-only web server for firmware images (OTA updates; see firmware/ota-publish.sh).
+  # The images contain the Wi-Fi and MQTT passwords: don't forward this port on the router
+  # or proxy it through Caddy.
+  firmware:
+    image: busybox:stable
+    container_name: firmware
+    command: ["httpd", "-f", "-p", "8070", "-h", "/www"]
+    ports:
+      - "8070:8070"
+    volumes:
+      - ${POOL_SERVER_DIR:?set POOL_SERVER_DIR in server/.env}/firmware:/www:ro
+    restart: unless-stopped
+
   # Keeps <DUCKDNS_SUBDOMAIN>.duckdns.org pointing at this network's public IP (checks every 5 min).
   # Optional: starts only with COMPOSE_PROFILES=remote in server/.env.
   duckdns:

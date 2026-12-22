@@ -20,7 +20,8 @@ case "$(realpath -m "$POOL_SERVER_DIR")/" in
   "$(realpath "$repo_root")"/*) echo "POOL_SERVER_DIR must be outside the git repository"; exit 1 ;;
 esac
 
-mkdir -p "$POOL_SERVER_DIR/homeassistant" "$POOL_SERVER_DIR/mosquitto/data" "$POOL_SERVER_DIR/mosquitto/log"
+mkdir -p "$POOL_SERVER_DIR/homeassistant" "$POOL_SERVER_DIR/mosquitto/data" "$POOL_SERVER_DIR/mosquitto/log" \
+  "$POOL_SERVER_DIR/firmware"
 
 if [[ ! -e "$POOL_SERVER_DIR/homeassistant/configuration.yaml" ]]; then
   cp homeassistant/configuration.yaml "$POOL_SERVER_DIR/homeassistant/"

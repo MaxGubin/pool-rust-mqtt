@@ -13,7 +13,10 @@ use esp_idf_svc::mqtt::client::{EspMqttClient, LwtConfiguration, MqttClientConfi
 use log::*;
 use pentair::{AnyCommand, CircuitId, FramerStats, LinkStats, SetCircuit, TrafficStats, TxOutcome};
 
-use crate::circuits::{Body, CircuitTable, EntityKind, MAX_CIRCUIT};
+use crate::{
+  circuits::{Body, CircuitTable, EntityKind, MAX_CIRCUIT},
+  ota,
+};
 
 /// Broker URL, e.g. `mqtt://192.168.86.23:1883` (plain) or `mqtts://host:8883` (TLS).
 pub const MQTT_URL: &str = env!("MQTT_URL");
@@ -109,7 +112,11 @@ pub fn command_for(
   Ok(AnyCommand::SetCircuit(SetCircuit { circuit, on }))
 }
 
-const DEVICE: &str = r#""device":{"identifiers":["pool_controller"],"name":"Pool Controller","manufacturer":"DIY","model":"ESP32-C6 Pentair bridge"}"#;
+const DEVICE: &str = concat!(
+  r#""device":{"identifiers":["pool_controller"],"name":"Pool Controller","manufacturer":"DIY","model":"ESP32-C6 Pentair bridge","sw_version":""#,
+  env!("FIRMWARE_VERSION"),
+  r#""}"#
+);
 
 /// Diagnostic sensors from `pool/diag`: (key, name).
 const DIAG_SENSORS: [(&str, &str); 3] = [
@@ -162,6 +169,17 @@ fn discovery_messages() -> Vec<(String, String)> {
       ),
     ));
   }
+
+  // Firmware update entity; see ota.rs.
+  msgs.push((
+    "homeassistant/update/pool_controller/firmware/config".to_string(),
+    format!(
+      r#"{{"name":"Firmware","unique_id":"pool_controller_firmware","device_class":"firmware","entity_category":"config","state_topic":"{}","command_topic":"{}","payload_install":"{}","availability_topic":"{TOPIC_AVAILABILITY}",{DEVICE}}}"#,
+      ota::TOPIC_STATE,
+      ota::TOPIC_INSTALL,
+      ota::PAYLOAD_INSTALL
+    ),
+  ));
 
   for (key, name) in DIAG_SENSORS {
     msgs.push((
@@ -314,7 +332,8 @@ pub fn body_result_json(target: Body, reason: &str) -> String {
 /// (circuits too, if the table is known; otherwise the retained ones from last time stay) and
 /// marks the controller online.
 pub fn on_connected(client: &mut EspMqttClient<'static>, table: Option<&CircuitTable>) {
-  for topic in [TOPIC_CIRCUIT_SET_FILTER, TOPIC_BODY_SET] {
+  for topic in [TOPIC_CIRCUIT_SET_FILTER, TOPIC_BODY_SET, ota::TOPIC_AVAILABLE, ota::TOPIC_INSTALL]
+  {
     if let Err(err) = client.subscribe(topic, QoS::AtLeastOnce) {
       error!("Failed to subscribe to {}: {:?}", topic, err);
     }
@@ -333,5 +352,6 @@ pub fn on_connected(client: &mut EspMqttClient<'static>, table: Option<&CircuitT
   if let Err(err) = client.publish(TOPIC_AVAILABILITY, QoS::AtLeastOnce, true, PAYLOAD_ONLINE) {
     error!("Failed to publish availability: {:?}", err);
   }
+  ota::mark_state_dirty();
   info!("Subscriptions, discovery and availability published.");
 }

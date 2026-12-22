@@ -2,9 +2,14 @@
 # Disambiguates the chip: "riscv32imac-esp-espidf" is shared by the ESP32-C6,
 # C61, C5 and H2, and ESP32-C6 would otherwise only be picked as the default.
 MCU = "esp32c6"
+# Copies partitions.csv into the ESP-IDF build directory, where CONFIG_PARTITION_TABLE_CUSTOM_FILENAME
+# (sdkconfig.defaults) looks for it.
+ESP_IDF_GLOB_PARTITIONS_BASE = { value = ".", relative = true }
+ESP_IDF_GLOB_PARTITIONS_CSV = "partitions.csv"
 
 [target.riscv32imac-esp-espidf]
-runner = "espflash flash --chip esp32c6 --monitor"
+# A path with a slash is relative to the directory containing .cargo/.
+runner = "./flash.sh"
 linker = "ldproxy"
 
 [build]

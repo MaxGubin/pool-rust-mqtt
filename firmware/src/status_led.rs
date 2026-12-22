@@ -3,7 +3,7 @@
 //! | Colour | Meaning |
 //! |---|---|
 //! | Red | Error: Wi-Fi down, MQTT disconnected, no controller status for 10 s, the controller answers none of our requests (we can't transmit), or a command failed or was refused in the last 10 s |
-//! | Blue | Executing a command (a circuit command or a Pool/Spa change in progress); shown for at least 1 s |
+//! | Blue | Executing a command (a circuit command or a Pool/Spa change in progress, shown for at least 1 s), or downloading a firmware update |
 //! | Green | Everything OK |
 //!
 //! Red wins over blue, blue over green. Other threads only flip atomics through the functions
@@ -50,6 +50,7 @@ static BUS_SEEN: AtomicBool = AtomicBool::new(false);
 static LAST_BUS_STATUS_MS: AtomicU32 = AtomicU32::new(0);
 static BUS_TX_FAILED: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
+static UPDATING: AtomicBool = AtomicBool::new(false);
 static BUSY_HOLD_UNTIL_MS: AtomicU32 = AtomicU32::new(0);
 static ERROR_UNTIL_MS: AtomicU32 = AtomicU32::new(0);
 
@@ -87,6 +88,16 @@ pub fn bus_status_received() {
 /// which usually means the RS-485 transmit path (DI, DE/RE, the module) is broken.
 pub fn set_bus_tx_failed(failed: bool) {
   BUS_TX_FAILED.store(failed, Relaxed);
+}
+
+/// Whether MQTT is connected.
+pub fn mqtt_connected() -> bool {
+  MQTT_OK.load(Relaxed)
+}
+
+/// Whether a firmware update is downloading (shown like a command in progress).
+pub fn set_updating(updating: bool) {
+  UPDATING.store(updating, Relaxed);
 }
 
 /// Whether a command is being executed. Going idle keeps blue for [`BUSY_MIN_MS`].
@@ -134,7 +145,10 @@ fn current(now: u32) -> (Color, &'static str) {
     (Color::Red, "no replies to our requests")
   } else if before(now, ERROR_UNTIL_MS.load(Relaxed)) {
     (Color::Red, "command failed")
-  } else if BUSY.load(Relaxed) || before(now, BUSY_HOLD_UNTIL_MS.load(Relaxed)) {
+  } else if BUSY.load(Relaxed)
+    || UPDATING.load(Relaxed)
+    || before(now, BUSY_HOLD_UNTIL_MS.load(Relaxed))
+  {
     (Color::Blue, "executing command")
   } else {
     (Color::Green, "ok")

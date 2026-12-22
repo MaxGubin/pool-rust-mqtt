@@ -77,6 +77,9 @@ With this, HA shows the entities as *unavailable* when the ESP is off, instead o
 | `pool/body/set` | HA → ESP | `Pool` / `Spa` / `Off` | no |
 | `pool/diag` | ESP → HA | JSON bus counters, every 60 s | yes |
 | `pool/command/result` | ESP → HA | JSON, failed commands only | no |
+| `pool/ota/available` | PC → ESP | JSON release offer from `ota-publish.sh` (see 3.6) | yes |
+| `pool/ota/install` | HA → ESP | `install` | no |
+| `pool/ota/state` | ESP → HA | JSON for the Firmware `update` entity | yes |
 
 `pool/state` carries the temperatures and the ids of the circuits that are on:
 
@@ -189,8 +192,40 @@ export MQTT_URL="mqtt://192.168.1.10:1883"
 export MQTT_USER="pool-controller"
 export MQTT_PW="..."
 export WIFI_SSID="..." WIFI_PW="..."
-cargo run --release      # flashes and opens the monitor
+cargo run --release      # flashes over USB (firmware/flash.sh) and opens the monitor
 ```
+
+USB flashing always writes the app to slot `ota_0` and resets the OTA boot selection. The **first**
+flash after switching to the OTA partition layout must start from an erased chip:
+`espflash erase-flash`, then `cargo run --release`.
+
+### 3.6 Firmware updates over Wi-Fi
+
+The flash holds two app slots (`firmware/partitions.csv`). An update is written to the slot that
+isn't running, and the bootloader switches to it on restart.
+
+One-time setup: start the LAN-only image server, `cd server && docker compose up -d firmware`
+(port 8070). Don't forward that port or proxy it: images contain the Wi-Fi and MQTT passwords.
+
+Each update:
+
+```bash
+.scripts/ota.sh              # build, copy the image to the server, offer it (retained MQTT)
+```
+
+Home Assistant then shows *Update available* on **Pool Controller → Firmware**. Press *Install*, or
+run `.scripts/ota.sh --install` to start it from the PC and follow the progress. The ESP downloads
+the image, checks its length and SHA-256, switches slots and restarts (10–20 s without status; the
+Pentair panel keeps running the pool on its own). The status LED is blue while it downloads.
+
+The version is `<Cargo version>+<git commit>`, plus `.dirty.<build time>` for uncommitted changes.
+
+**Rollback.** A new image starts *unconfirmed*. It confirms itself after MQTT has connected and it
+has run for 60 s. If it crashes or restarts before that, or isn't confirmed within 5 minutes, the
+bootloader goes back to the previous image. A broken RS-485 link doesn't roll back: another update
+can fix it.
+
+Anyone who can publish to the broker can install firmware, so keep the broker password-protected.
 
 ## 4. Check it in Home Assistant
 

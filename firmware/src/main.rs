@@ -18,6 +18,7 @@ use std::{
 pub mod bus;
 pub mod circuits;
 pub mod mqtt;
+pub mod ota;
 pub mod pool_state;
 pub mod status_led;
 
@@ -35,6 +36,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   unsafe {
     esp_idf_svc::sys::esp_log_level_set(b"*\0".as_ptr() as *const _, 4);
   }
+
+  // Arms the rollback timer if this is a new, unconfirmed image; see ota.rs.
+  ota::check_boot();
 
   info!("Initializing Peripherals...");
   let peripherals = Peripherals::take()?;
@@ -171,6 +175,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let topic = topic.unwrap_or("");
             info!("Received command on topic '{}': {:?}", topic, data);
 
+            if topic == ota::TOPIC_AVAILABLE {
+              ota::on_available(data);
+              continue;
+            }
+            if topic == ota::TOPIC_INSTALL {
+              ota::on_install(data);
+              continue;
+            }
+
             if topic == mqtt::TOPIC_BODY_SET {
               match Body::parse(data) {
                 Some(body) => {
@@ -265,6 +278,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // SAFETY: plain FFI call; reboots the chip.
         unsafe { esp_idf_svc::sys::esp_restart() };
       }
+    }
+    ota::tick(status_led::mqtt_connected());
+    if let Some(payload) = ota::take_state_json() {
+      info!("Publishing OTA state: {}", payload);
+      mqtt::publish(&client, ota::TOPIC_STATE, true, &payload);
     }
     if let Some(payload) = pool_state.due(Instant::now()) {
       info!("Publishing state: {}", payload);
