@@ -11,11 +11,15 @@ use std::sync::Mutex;
 
 use esp_idf_svc::mqtt::client::{EspMqttClient, LwtConfiguration, MqttClientConfiguration, QoS};
 use log::*;
-use pentair::{AnyCommand, CircuitId, FramerStats, LinkStats, SetCircuit, TrafficStats, TxOutcome};
+use pentair::{
+  AnyCommand, CircuitId, Clock, Frame, FrameKind, FramerStats, LinkStats, OtherReason, SetCircuit,
+  TrafficStats, TxOutcome,
+};
 
 use crate::{
+  bus::EspClock,
   circuits::{Body, CircuitTable, EntityKind, MAX_CIRCUIT},
-  ota,
+  clock_sync, ota,
 };
 
 /// Broker URL, e.g. `mqtt://192.168.86.23:1883` (plain) or `mqtts://host:8883` (TLS).
@@ -43,6 +47,9 @@ const LEGACY_DISCOVERY_TOPICS: [&str; 2] = [
 pub const TOPIC_DIAG: &str = "pool/diag";
 /// Failed commands (timed out / rejected / refused).
 pub const TOPIC_COMMAND_RESULT: &str = "pool/command/result";
+/// Every bus frame the firmware doesn't decode (unknown device or action, or malformed), as
+/// JSON; not retained. About 2 per second on this bus. `server/bus-unknown-log.sh` logs them.
+pub const TOPIC_BUS_UNKNOWN: &str = "pool/bus/unknown";
 
 const PAYLOAD_ONLINE: &[u8] = b"online";
 const PAYLOAD_OFFLINE: &[u8] = b"offline";
@@ -279,6 +286,35 @@ pub fn diag_json(framer: &FramerStats, traffic: &TrafficStats, link: &LinkStats)
     link.retries,
     link.acked,
     link.timed_out,
+  )
+}
+
+/// `pool/bus/unknown` payload for an undecoded frame, e.g.
+/// `{"time":"2026-12-22T10:15:03","uptime_ms":5123,"kind":"A5","src":16,"dst":96,"action":4,
+/// "reason":"unknown_action","payload":"ff","frame":"ff00ffa50060100401ff0219"}`.
+/// `time` is null until network time is known; `error` is added for malformed frames.
+pub fn unknown_frame_json(frame: &Frame, reason: &OtherReason) -> String {
+  let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+  let mut wire = [0u8; 96];
+  let wire = frame.encode(&mut wire).map_or(String::new(), |n| hex(&wire[..n]));
+  let h = frame.header;
+  let kind = match h.kind {
+    FrameKind::A5 => "A5",
+    FrameKind::Chlorinator => "chlorinator",
+  };
+  let (reason, error) = match reason {
+    OtherReason::UnknownDevice => ("unknown_device", String::new()),
+    OtherReason::UnknownAction => ("unknown_action", String::new()),
+    OtherReason::Malformed(e) => ("malformed", format!(r#","error":"{e}""#)),
+  };
+  let time = clock_sync::local_iso().map_or("null".to_string(), |t| format!(r#""{t}""#));
+  format!(
+    r#"{{"time":{time},"uptime_ms":{},"kind":"{kind}","src":{},"dst":{},"action":{},"reason":"{reason}"{error},"payload":"{}","frame":"{wire}"}}"#,
+    EspClock.now_ms(),
+    h.src.0,
+    h.dst.0,
+    h.action,
+    hex(&frame.payload),
   )
 }
 

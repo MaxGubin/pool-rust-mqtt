@@ -17,9 +17,9 @@ use esp_idf_svc::{
 };
 use log::*;
 use pentair::{
-  AnyCommand, CircuitId, Clock, ControllerStatus, Driver, Event, FramerStats, GetCircuitConfig,
-  GetCustomName, LinkConfig, LinkStats, Message, OtherReason, TrafficStats, Transport, TxId,
-  TxOutcome,
+  AnyCommand, CircuitId, Clock, ControllerStatus, Driver, Event, Frame, FramerStats,
+  GetCircuitConfig, GetCustomName, LinkConfig, LinkStats, Message, OtherReason, TrafficStats,
+  Transport, TxId, TxOutcome,
 };
 
 use crate::{
@@ -109,6 +109,8 @@ pub enum BusEvent {
   Circuits(CircuitTable),
   /// A "Pool / Spa" selection was not reached (timeout, or panel in service mode).
   BodyFailed { target: Body, reason: &'static str },
+  /// A frame that wasn't decoded (published to `pool/bus/unknown`).
+  Unknown { frame: Frame, reason: OtherReason },
   /// Not from the bus: the MQTT thread refused a circuit command before it reached the bus.
   /// Sent here because the MQTT thread can't publish itself (see `main.rs`).
   CommandRefused { topic: String, on: bool, why: CommandRefused },
@@ -427,10 +429,13 @@ fn handle(ev: Event, last_status: &mut Option<ControllerStatus>, events: &Sender
       *last_status = Some(status);
       let _ = events.send(BusEvent::Status(status));
     }
-    Event::Message(Message::Other { frame, reason: OtherReason::Malformed(err) }) => {
-      warn!("Malformed frame {:?}: {}", frame, err);
+    Event::Message(Message::Other { frame, reason }) => {
+      match reason {
+        OtherReason::Malformed(err) => warn!("Malformed frame {:?}: {}", frame, err),
+        _ => trace!("{:?}", frame),
+      }
+      let _ = events.send(BusEvent::Unknown { frame, reason });
     }
-    Event::Message(Message::Other { frame, .. }) => trace!("{:?}", frame),
     Event::Message(msg) => trace!("{:?}", msg),
     Event::FramingError(err) => debug!("Framing error: {}", err),
     Event::TransportStuck => warn!("UART transmission did not finish (flush timed out)"),

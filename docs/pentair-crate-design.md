@@ -85,7 +85,7 @@ onto the host crates too (or need the unstable per-package-target feature). With
   `pentair = { path = "../crates/pentair", features = ["std", "log"] }`.
 
 Migration notes:
-- `.scripts/run.sh` must `cd firmware` before `cargo run`.
+- The run script (now `scripts/run.sh`) must `cd firmware` before `cargo run`.
 - esp-idf-sys keeps its ESP-IDF checkout in `<workspace>/.embuild`. Either move `.embuild/` into `firmware/`,
   or expect the first build to download ESP-IDF again (about 1 GB, several minutes).
 - Each workspace has its own `Cargo.lock`. Remove `*.lock` from `.gitignore` and commit both, so builds are reproducible.

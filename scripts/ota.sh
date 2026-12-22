@@ -2,14 +2,13 @@
 # Builds the firmware, puts the image on the LAN firmware server and offers it to the controller
 # over MQTT (retained on pool/ota/available). Home Assistant then shows "Update available" on the
 # Pool Controller's Firmware entity; pressing Install there downloads and installs it.
-# See src/ota.rs and docs/home-assistant-setup.md.
+# See firmware/src/ota.rs, docs/home-assistant-setup.md (3.6) and scripts/README.md.
 #
-# Usage: ota-publish.sh [--install] [--no-build]
+# Usage: scripts/ota.sh [--install] [--no-build]
 #   --install   also start the update now (same as Install in Home Assistant) and follow it
 #   --no-build  publish the last release build as it is
 #
-# Needs the build environment exported: WIFI_SSID, WIFI_PW, MQTT_URL, MQTT_USER, MQTT_PW
-# (.scripts/ota.sh takes them from .scripts/run.sh). Optional:
+# Wi-Fi and MQTT settings come from .scripts/secret_environment.sh. Optional environment:
 #   OTA_DIR       directory the firmware server serves
 #                 (default: $POOL_SERVER_DIR/firmware, from server/.env)
 #   OTA_BASE_URL  that directory's URL as the controller sees it
@@ -18,7 +17,7 @@
 # The image contains the Wi-Fi and MQTT passwords. Serve it on the LAN only.
 set -euo pipefail
 
-here="$(cd "$(dirname "$0")" && pwd)"
+. "$(dirname "$0")/load-secrets.sh"
 install=false
 build=true
 for arg in "$@"; do
@@ -29,9 +28,9 @@ for arg in "$@"; do
   esac
 done
 
-: "${MQTT_URL:?export MQTT_URL (see .scripts/ota.sh)}"
-: "${MQTT_USER:?export MQTT_USER}"
-: "${MQTT_PW:?export MQTT_PW}"
+: "${MQTT_URL:?set MQTT_URL in $SECRETS_FILE}"
+: "${MQTT_USER:?set MQTT_USER in $SECRETS_FILE}"
+: "${MQTT_PW:?set MQTT_PW in $SECRETS_FILE}"
 
 # mqtt://host[:port]
 hostport="${MQTT_URL#*://}"
@@ -44,7 +43,7 @@ if [[ "$MQTT_URL" == mqtts://* ]]; then
 fi
 
 if [[ -z "${OTA_DIR:-}" ]]; then
-  env_file="$here/../server/.env"
+  env_file="$REPO_ROOT/server/.env"
   [[ -f "$env_file" ]] && POOL_SERVER_DIR="$(set -a; . "$env_file"; echo "${POOL_SERVER_DIR:-}")"
   : "${POOL_SERVER_DIR:?set OTA_DIR, or POOL_SERVER_DIR in server/.env}"
   OTA_DIR="$POOL_SERVER_DIR/firmware"
@@ -63,7 +62,7 @@ mqtt() {
   fi
 }
 
-cd "$here"
+cd "$REPO_ROOT/firmware"
 profile_dir=target/riscv32imac-esp-espidf/release
 if $build; then
   cargo build --release

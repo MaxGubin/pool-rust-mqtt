@@ -24,7 +24,7 @@ cd server
 
 `setup.sh` creates two MQTT users:
 - `homeassistant`: enter it in HA under **Settings → Devices & services → MQTT**, with broker `localhost`, port 1883.
-- `pool-controller`: the ESP32 firmware uses it (`MQTT_USER` / `MQTT_PW` in `.scripts/run.sh`).
+- `pool-controller`: the ESP32 firmware uses it (`MQTT_USER` / `MQTT_PW` in `.scripts/secret_environment.sh`; see `scripts/README.md`).
 
 The script never overwrites existing files, and it needs only Docker, not sudo. The ownership fixes and
 password hashing run inside the `eclipse-mosquitto` image.

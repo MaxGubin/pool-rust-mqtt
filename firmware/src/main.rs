@@ -276,6 +276,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let payload = mqtt::refused_result_json(&topic, on, &why);
         mqtt::publish(&client, mqtt::TOPIC_COMMAND_RESULT, false, &payload);
       }
+      Ok(BusEvent::Unknown { frame, reason }) => {
+        let payload = mqtt::unknown_frame_json(&frame, &reason);
+        mqtt::publish(&client, mqtt::TOPIC_BUS_UNKNOWN, false, &payload);
+      }
       Ok(BusEvent::Diag { framer, traffic, link }) => {
         let payload = mqtt::diag_json(&framer, &traffic, &link);
         info!("Bus diagnostics: {}", payload);

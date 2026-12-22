@@ -67,6 +67,30 @@ pub fn local_now() -> Option<DateTime> {
   )
 }
 
+/// The current local time as `YYYY-MM-DDTHH:MM:SS`, or `None` until SNTP has synced.
+pub fn local_iso() -> Option<String> {
+  // SAFETY: plain libc calls with valid pointers.
+  let tm = unsafe {
+    let now = sys::time(core::ptr::null_mut());
+    let mut tm: sys::tm = core::mem::zeroed();
+    if sys::localtime_r(&now, &mut tm).is_null() {
+      return None;
+    }
+    tm
+  };
+  (tm.tm_year + 1900 >= MIN_VALID_YEAR as i32).then(|| {
+    format!(
+      "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}",
+      tm.tm_year + 1900,
+      tm.tm_mon + 1,
+      tm.tm_mday,
+      tm.tm_hour,
+      tm.tm_min,
+      tm.tm_sec
+    )
+  })
+}
+
 fn fmt(t: &DateTime) -> String {
   format!("{:04}-{:02}-{:02} {:02}:{:02}", t.full_year(), t.month, t.day, t.hour, t.minute)
 }
