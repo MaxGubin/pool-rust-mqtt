@@ -157,6 +157,12 @@ controller bridge. It includes ESP32-C6 firmware that publishes the panel to Hom
 MQTT, a bus sniffer and recorder (`pentair-sniff`), and a panel simulator for testing without
 hardware.
 
+## Versions
+
+* 0.1.2 - Add GetDateTime and SetDateTime
+* 0.1.1 - requesting configuration, stabilization, works well for my pool
+* 0.1.0 - Initial version
+
 ## License
 
 MIT
