@@ -5,8 +5,8 @@ anywhere; they find the repository themselves.
 
 ## Secrets: `.scripts/secret_environment.sh`
 
-The firmware has the Wi-Fi and MQTT settings compiled in, and the scripts need the MQTT login.
-These live in **`.scripts/secret_environment.sh`**, the only file in `.scripts/`. That folder is
+The scripts need the MQTT login, and can build a firmware image with initial Wi-Fi and MQTT
+settings (`--with-config`). These live in **`.scripts/secret_environment.sh`**, the only file in `.scripts/`. That folder is
 git-ignored, so the passwords are never committed.
 
 Create it once from the template and fill in the values:
@@ -23,8 +23,30 @@ chmod 600 .scripts/secret_environment.sh
 | `MQTT_URL` | Broker, e.g. `mqtt://192.168.1.10:1883` (`mqtts://` for TLS) |
 | `MQTT_USER`, `MQTT_PW` | The controller's broker login (`pool-controller`, created by `server/setup.sh`) |
 | `POOL_TZ` | Optional. POSIX time zone for the controller clock sync; default US Pacific |
+| `SETUP_AP_PW` | Optional. Password of the setup network, always compiled in; default `pool-setup` |
 
-Changing a value needs a rebuild and a flash (`run.sh`) or an OTA update (`ota.sh`).
+## Controller settings
+
+The controller keeps its Wi-Fi, MQTT and time zone settings in flash (NVS). OTA updates and normal
+USB flashing keep them; `run.sh --erase` clears them.
+
+**Setup page.** To enter or change the settings:
+
+1. A controller without settings starts in setup mode by itself. Otherwise hold the board's BOOT
+   button for 5 seconds while it runs, until the status LED turns purple, then let go.
+2. Join the Wi-Fi network `pool-controller-setup` (password `pool-setup`, or `SETUP_AP_PW`).
+3. The page should open by itself. If not, open <http://192.168.4.1/>.
+4. Fill it in and press *Save and restart*.
+
+Saved passwords are never shown. If there are saved settings, setup mode ends after 10 minutes
+without use, or on a power cycle, and nothing changes. A Wi-Fi or broker outage never starts setup
+mode: the controller keeps retrying. The pool panel runs on its own meanwhile.
+
+**`--with-config`.** `run.sh` and `ota.sh` normally build an image without passwords. With this
+option the image carries the values above, and a controller *without* saved settings saves them.
+It never replaces saved settings. The first update from firmware that had the settings compiled in
+needs it: `scripts/ota.sh --install --with-config`. If you forget it, the new image finds no
+settings, opens setup mode, and rolls back after 5 minutes.
 
 ## Scripts
 
@@ -43,6 +65,7 @@ Changing a value needs a rebuild and a flash (`run.sh`) or an OTA update (`ota.s
 ```bash
 scripts/run.sh            # build, flash, monitor (Ctrl-C to leave the monitor)
 scripts/run.sh --erase    # erase the whole flash first
+scripts/run.sh --with-config    # include the settings, for a controller that has none
 ```
 
 Runs `cargo run --release` in `firmware/`, whose runner (`firmware/flash.sh`) flashes the
@@ -50,7 +73,7 @@ bootloader built by ESP-IDF (it supports OTA rollback) and `firmware/partitions.
 writes the app to slot `ota_0` and resets the OTA boot selection.
 
 Use `--erase` once when the partition layout changes, e.g. the first flash with OTA support.
-It also clears NVS. Other arguments go to `espflash flash`.
+It also clears the controller's settings. Other arguments go to `espflash flash`.
 
 ### `ota.sh`: update over Wi-Fi
 
@@ -58,6 +81,7 @@ It also clears NVS. Other arguments go to `espflash flash`.
 scripts/ota.sh              # build, upload, offer the update; install it from Home Assistant
 scripts/ota.sh --install    # ... and start the install now, following its progress
 scripts/ota.sh --no-build   # offer the last build as it is
+scripts/ota.sh --with-config    # include the settings, for a controller that has none
 ```
 
 1. Builds the release firmware and converts it to an image (`espflash save-image`).
@@ -101,8 +125,8 @@ scripts/test.sh --host-only   # skip the firmware
 ```
 
 Host part: `cargo test --workspace` and `cargo clippy --workspace --all-targets -D warnings`
-for `pentair`, `pentair-sniff` and `pentair-sim`. Firmware part: `cargo clippy --release` in
-`firmware/`, which needs the ESP toolchain and the secrets file.
+for `pentair`, `provisioning`, `pentair-sniff` and `pentair-sim`. Firmware part: `cargo clippy --release` in
+`firmware/`, which needs the ESP toolchain.
 
 ### `serial-monitor.sh`: raw serial bytes
 

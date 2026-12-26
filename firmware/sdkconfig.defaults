@@ -12,3 +12,7 @@ CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
+# Setup page (src/setup_portal.rs): phone browsers send more header bytes than the default 512,
+# which the server would refuse with "431 Request Header Fields Too Large".
+CONFIG_HTTPD_MAX_REQ_HDR_LEN=2048

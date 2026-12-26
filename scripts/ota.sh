@@ -4,29 +4,38 @@
 # Pool Controller's Firmware entity; pressing Install there downloads and installs it.
 # See firmware/src/ota.rs, docs/home-assistant-setup.md (3.6) and scripts/README.md.
 #
-# Usage: scripts/ota.sh [--install] [--no-build]
+# Usage: scripts/ota.sh [--install] [--no-build] [--with-config]
 #   --install   also start the update now (same as Install in Home Assistant) and follow it
 #   --no-build  publish the last release build as it is
+#   --with-config  put the Wi-Fi and MQTT settings in the image. The controller saves them if it
+#               has none yet. Needed once, to update from firmware that had them compiled in.
 #
-# Wi-Fi and MQTT settings come from .scripts/secret_environment.sh. Optional environment:
+# The broker login comes from .scripts/secret_environment.sh. Optional environment:
 #   OTA_DIR       directory the firmware server serves
 #                 (default: $POOL_SERVER_DIR/firmware, from server/.env)
 #   OTA_BASE_URL  that directory's URL as the controller sees it
 #                 (default: http://<MQTT host>:8070, the `firmware` service in server/docker-compose.yaml)
 #
-# The image contains the Wi-Fi and MQTT passwords. Serve it on the LAN only.
+# An image built --with-config contains the Wi-Fi and MQTT passwords. Serve it on the LAN only.
 set -euo pipefail
 
 . "$(dirname "$0")/load-secrets.sh"
 install=false
 build=true
+with_config=false
 for arg in "$@"; do
   case "$arg" in
     --install) install=true ;;
     --no-build) build=false ;;
+    --with-config) with_config=true ;;
     *) echo "unknown option: $arg" >&2; exit 2 ;;
   esac
 done
+
+if $with_config && ! $build; then
+  echo "--with-config needs a build; leave out --no-build" >&2
+  exit 2
+fi
 
 : "${MQTT_URL:?set MQTT_URL in $SECRETS_FILE}"
 : "${MQTT_USER:?set MQTT_USER in $SECRETS_FILE}"
@@ -65,7 +74,8 @@ mqtt() {
 cd "$REPO_ROOT/firmware"
 profile_dir=target/riscv32imac-esp-espidf/release
 if $build; then
-  cargo build --release
+  # In a subshell: the MQTT login is still needed below.
+  ($with_config || drop_config; cargo build --release)
 fi
 version="$(cat "$profile_dir/firmware-version.txt")"
 image="$(mktemp)"

@@ -6,7 +6,7 @@ use esp_idf_svc::{
   },
   mqtt::client::{EspMqttClient, EventPayload},
   nvs::EspDefaultNvsPartition,
-  wifi::{AuthMethod, ClientConfiguration, Configuration, EspWifi},
+  wifi::{ClientConfiguration, Configuration, EspWifi},
 };
 use log::*;
 use pentair::TxOutcome;
@@ -21,14 +21,18 @@ pub mod clock_sync;
 pub mod mqtt;
 pub mod ota;
 pub mod pool_state;
+pub mod settings;
+pub mod setup_button;
+pub mod setup_portal;
 pub mod status_led;
 
 use bus::{BusEvent, BusRequest};
 use circuits::{Body, CircuitTable};
 use pool_state::PoolState;
+use settings::SettingsStore;
 
-const WIFI_SSID: &str = env!("WIFI_SSID");
-const WIFI_PW: &str = env!("WIFI_PW");
+/// How long to wait for a Wi-Fi connection at boot before asking for it again.
+const WIFI_RETRY: Duration = Duration::from_secs(15);
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
   esp_idf_svc::sys::link_patches();
@@ -48,13 +52,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   let sys_loop = EspSystemEventLoop::take()?;
   let nvs = EspDefaultNvsPartition::take()?;
 
+  // Settings from flash. Without any, or if asked for with the BOOT button, run the setup page
+  // instead of the controller; it ends in a restart.
+  let store = SettingsStore::open(nvs.clone())?;
+  let setup_requested = store.take_setup_request();
+  let settings = match store.load() {
+    Some(settings) if !setup_requested => settings,
+    saved => setup_portal::run(peripherals.modem, sys_loop, nvs, store, saved),
+  };
+  info!("{:?}", settings);
+  setup_button::spawn(peripherals.pins.gpio9, store);
+
   // 1. Initialize Wi-Fi
-  info!("Connecting to Wi-Fi SSID: {}", WIFI_SSID);
+  info!("Connecting to Wi-Fi SSID: {}", settings.wifi_ssid);
   let mut wifi = EspWifi::new(peripherals.modem, sys_loop, Some(nvs))?;
   wifi.set_configuration(&Configuration::Client(ClientConfiguration {
-    ssid: WIFI_SSID.try_into().unwrap(),
-    password: WIFI_PW.try_into().unwrap(),
-    auth_method: AuthMethod::WPA2Personal,
+    // `Settings::validate` checked that these fit.
+    ssid: settings.wifi_ssid.as_str().try_into().unwrap(),
+    password: settings.wifi_password.as_str().try_into().unwrap(),
+    auth_method: settings::wifi_auth(&settings.wifi_password),
     ..Default::default()
   }))?;
 
@@ -76,14 +92,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   wifi.connect()?;
 
   info!("Waiting for Wi-Fi DHCP IP...");
+  // The router may be down, e.g. still starting after a power cut, so keep trying.
+  let mut last_attempt = Instant::now();
   while !wifi.is_connected()? || wifi.sta_netif().get_ip_info()?.ip.is_unspecified() {
     std::thread::sleep(Duration::from_millis(500));
+    if last_attempt.elapsed() >= WIFI_RETRY {
+      last_attempt = Instant::now();
+      if !wifi.is_connected()? {
+        warn!("Wi-Fi not connected; trying again");
+        if let Err(err) = wifi.connect() {
+          error!("Failed to start the Wi-Fi connection: {:?}", err);
+        }
+      }
+    }
   }
   info!("Wi-Fi Connected! IP: {:?}", wifi.sta_netif().get_ip_info()?);
   status_led::set_wifi(true);
 
   // Network time for the controller clock check (clock_sync.rs). Kept alive for the whole run.
-  let _sntp = match clock_sync::start_sntp() {
+  let _sntp = match clock_sync::start_sntp(&settings.time_zone) {
     Ok(sntp) => Some(sntp),
     Err(err) => {
       error!("SNTP failed to start: {:?}; the controller clock won't be checked", err);
@@ -133,12 +160,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   // 3. Initialize MQTT client (local Mosquitto shared with Home Assistant)
   info!(
     "Connecting to MQTT broker {} as {} (client id {})",
-    mqtt::MQTT_URL,
-    mqtt::MQTT_USER,
-    client_id
+    settings.mqtt_url, settings.mqtt_user, client_id
   );
-  let mqtt_config = mqtt::client_configuration(&client_id);
-  let (client, mut connection) = EspMqttClient::new(mqtt::MQTT_URL, &mqtt_config)?;
+  let mqtt_config = mqtt::client_configuration(&settings, &client_id);
+  let (client, mut connection) = EspMqttClient::new(&settings.mqtt_url, &mqtt_config)?;
   let client = Arc::new(Mutex::new(client));
   let client_clone = client.clone();
   // Circuit table read from the controller: written by the publisher loop, read by the MQTT

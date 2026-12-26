@@ -16,7 +16,8 @@
 //! Wi-Fi is not checked separately: MQTT can't connect without it, and MQTT is what a later
 //! update needs. A broken bus link doesn't roll back, since another update can fix it.
 //!
-//! The image contains the Wi-Fi and MQTT passwords, so it is served on the LAN only.
+//! Settings live in NVS, which an update doesn't touch. An image built with `--with-config` also
+//! contains the Wi-Fi and MQTT passwords (settings.rs), so images are served on the LAN only.
 
 use std::{
   sync::{

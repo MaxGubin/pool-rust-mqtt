@@ -5,8 +5,8 @@
 //! controller status once SNTP has synced, and then every [`CHECK_EVERY_STATUSES`] statuses. If
 //! it is more than [`MAX_DIFF_MINUTES`] off the local time, it sets it ([`SetDateTime`]).
 //!
-//! Local time uses [`TIME_ZONE`], a POSIX TZ string. Override it at build time with `POOL_TZ`,
-//! e.g. `POOL_TZ="EST5EDT,M3.2.0,M11.1.0"`.
+//! Local time uses the time zone from the settings, a POSIX TZ string such as
+//! `EST5EDT,M3.2.0,M11.1.0`; see `settings.rs`.
 
 use esp_idf_svc::{sntp::EspSntp, sys};
 use log::*;
@@ -14,11 +14,6 @@ use pentair::{
   AnyCommand, Clock, DateTime, Driver, GetDateTime, SetDateTime, Transport, TxId, TxOutcome,
 };
 
-/// Local time zone as a POSIX TZ string. Default: US Pacific, with DST.
-pub const TIME_ZONE: &str = match option_env!("POOL_TZ") {
-  Some(tz) => tz,
-  None => "PST8PDT,M3.2.0,M11.1.0",
-};
 /// Statuses between checks. The controller sends one about every 2 s, so ~5.5 hours.
 const CHECK_EVERY_STATUSES: u32 = 10_000;
 /// Statuses before retrying a check that got no answer (~5 minutes).
@@ -31,13 +26,13 @@ const MIN_VALID_YEAR: u16 = 2025;
 
 /// Sets the time zone and starts SNTP. Keep the returned handle alive for as long as network
 /// time is needed (the whole program).
-pub fn start_sntp() -> Result<EspSntp<'static>, sys::EspError> {
+pub fn start_sntp(time_zone: &str) -> Result<EspSntp<'static>, sys::EspError> {
   // SAFETY: called once at startup, before other threads read the environment.
   unsafe {
-    std::env::set_var("TZ", TIME_ZONE);
+    std::env::set_var("TZ", time_zone);
     sys::tzset();
   }
-  info!("Starting SNTP; local time zone {}", TIME_ZONE);
+  info!("Starting SNTP; local time zone {}", time_zone);
   EspSntp::new_default()
 }
 

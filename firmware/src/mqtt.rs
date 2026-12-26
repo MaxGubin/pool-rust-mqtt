@@ -15,17 +15,13 @@ use pentair::{
   AnyCommand, CircuitId, Clock, Frame, FrameKind, FramerStats, LinkStats, OtherReason, SetCircuit,
   TrafficStats, TxOutcome,
 };
+use provisioning::Settings;
 
 use crate::{
   bus::EspClock,
   circuits::{Body, CircuitTable, EntityKind, MAX_CIRCUIT},
   clock_sync, ota,
 };
-
-/// Broker URL, e.g. `mqtt://192.168.86.23:1883` (plain) or `mqtts://host:8883` (TLS).
-pub const MQTT_URL: &str = env!("MQTT_URL");
-pub const MQTT_USER: &str = env!("MQTT_USER");
-pub const MQTT_PW: &str = env!("MQTT_PW");
 
 /// Whether to publish the spa water temperature (status byte 15). Only meaningful on
 /// dual-body systems (design doc, Decision 3).
@@ -56,12 +52,15 @@ const PAYLOAD_OFFLINE: &[u8] = b"offline";
 
 /// Builds the client configuration. TLS (with the ESP-IDF CA bundle) is only enabled for
 /// `mqtts://` URLs; a local `mqtt://` broker is used without TLS.
-pub fn client_configuration(client_id: &str) -> MqttClientConfiguration<'_> {
-  let use_tls = MQTT_URL.starts_with("mqtts://");
+pub fn client_configuration<'a>(
+  settings: &'a Settings,
+  client_id: &'a str,
+) -> MqttClientConfiguration<'a> {
+  let use_tls = settings.mqtt_url.starts_with("mqtts://");
   MqttClientConfiguration {
     client_id: Some(client_id),
-    username: Some(MQTT_USER),
-    password: Some(MQTT_PW),
+    username: some_unless_empty(&settings.mqtt_user),
+    password: some_unless_empty(&settings.mqtt_password),
     // If the controller drops off, the broker publishes "offline" so Home Assistant marks the
     // entities unavailable instead of showing stale values.
     lwt: Some(LwtConfiguration {
@@ -73,6 +72,10 @@ pub fn client_configuration(client_id: &str) -> MqttClientConfiguration<'_> {
     crt_bundle_attach: if use_tls { Some(esp_idf_svc::sys::esp_crt_bundle_attach) } else { None },
     ..Default::default()
   }
+}
+
+fn some_unless_empty(s: &str) -> Option<&str> {
+  (!s.is_empty()).then_some(s)
 }
 
 /// Parses an on/off command payload. Anything other than `ON`/`OFF` is rejected rather than

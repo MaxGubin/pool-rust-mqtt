@@ -188,8 +188,8 @@ Notes:
 
 ### 3.5 Build and flash
 
-Put the Wi-Fi and MQTT settings in `.scripts/secret_environment.sh` (from
-`scripts/secret_environment.template.sh`; see `scripts/README.md`), then:
+Create `.scripts/secret_environment.sh` from `scripts/secret_environment.template.sh` (see
+`scripts/README.md`), then:
 
 ```bash
 scripts/run.sh           # builds, flashes over USB (firmware/flash.sh) and opens the monitor
@@ -199,13 +199,16 @@ USB flashing always writes the app to slot `ota_0` and resets the OTA boot selec
 flash after switching to the OTA partition layout must start from an erased chip:
 `scripts/run.sh --erase`.
 
+A controller without settings opens the Wi-Fi network `pool-controller-setup`, where you enter the
+Wi-Fi and MQTT settings. See *Controller settings* in `scripts/README.md`, also for changing them.
+
 ### 3.6 Firmware updates over Wi-Fi
 
 The flash holds two app slots (`firmware/partitions.csv`). An update is written to the slot that
 isn't running, and the bootloader switches to it on restart.
 
 One-time setup: start the LAN-only image server, `cd server && docker compose up -d firmware`
-(port 8070). Don't forward that port or proxy it: images contain the Wi-Fi and MQTT passwords.
+(port 8070). Don't forward that port or proxy it: images built `--with-config` contain the Wi-Fi and MQTT passwords.
 
 Each update:
 

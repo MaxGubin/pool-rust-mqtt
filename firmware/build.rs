@@ -16,7 +16,8 @@ fn main() {
   };
   let commit = git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".into());
   let dirty =
-    git(&["status", "--porcelain", "--", ".", "../crates/pentair"]).is_some_and(|s| !s.is_empty());
+    git(&["status", "--porcelain", "--", ".", "../crates/pentair", "../crates/provisioning"])
+      .is_some_and(|s| !s.is_empty());
   let suffix = if dirty {
     let secs =
       std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
@@ -33,7 +34,14 @@ fn main() {
   {
     let _ = std::fs::write(profile_dir.join("firmware-version.txt"), &version);
   }
-  for path in ["src", "../crates/pentair/src", "../.git/HEAD", "../.git/index", "build.rs"] {
+  for path in [
+    "src",
+    "../crates/pentair/src",
+    "../crates/provisioning/src",
+    "../.git/HEAD",
+    "../.git/index",
+    "build.rs",
+  ] {
     println!("cargo:rerun-if-changed={path}");
   }
 }

@@ -1,0 +1,9 @@
+[package]
+name = "provisioning"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Pool controller settings: validation, storage format, and the setup page (hardware-independent parts)"
+publish = false
+
+[dependencies]

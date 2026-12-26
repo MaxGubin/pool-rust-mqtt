@@ -5,8 +5,9 @@
 //! | Red | Error: Wi-Fi down, MQTT disconnected, no controller status for 10 s, the controller answers none of our requests (we can't transmit), or a command failed or was refused in the last 10 s |
 //! | Blue | Executing a command (a circuit command or a Pool/Spa change in progress, shown for at least 1 s), or downloading a firmware update |
 //! | Green | Everything OK |
+//! | Purple | Setup mode (setup_portal.rs), or BOOT was held long enough: let go to enter it |
 //!
-//! Red wins over blue, blue over green. Other threads only flip atomics through the functions
+//! Purple wins over everything, red over blue, blue over green. Other threads only flip atomics through the functions
 //! below; a small thread owns the RMT channel and repaints the LED every 100 ms.
 
 use std::{
@@ -51,6 +52,7 @@ static LAST_BUS_STATUS_MS: AtomicU32 = AtomicU32::new(0);
 static BUS_TX_FAILED: AtomicBool = AtomicBool::new(false);
 static BUSY: AtomicBool = AtomicBool::new(false);
 static UPDATING: AtomicBool = AtomicBool::new(false);
+static SETUP: AtomicBool = AtomicBool::new(false);
 static BUSY_HOLD_UNTIL_MS: AtomicU32 = AtomicU32::new(0);
 static ERROR_UNTIL_MS: AtomicU32 = AtomicU32::new(0);
 
@@ -71,6 +73,11 @@ fn before(now: u32, deadline: u32) -> bool {
 /// Wi-Fi connection state.
 pub fn set_wifi(ok: bool) {
   WIFI_OK.store(ok, Relaxed);
+}
+
+/// The controller is in setup mode, or about to restart into it.
+pub fn set_setup() {
+  SETUP.store(true, Relaxed);
 }
 
 /// MQTT connection state.
@@ -118,6 +125,7 @@ enum Color {
   Red,
   Green,
   Blue,
+  Purple,
 }
 
 impl Color {
@@ -127,13 +135,16 @@ impl Color {
       Color::Red => [BRIGHTNESS, 0, 0],
       Color::Green => [0, BRIGHTNESS, 0],
       Color::Blue => [0, 0, BRIGHTNESS],
+      Color::Purple => [0, BRIGHTNESS, BRIGHTNESS],
     }
   }
 }
 
 /// The colour to show now, and why (for the log).
 fn current(now: u32) -> (Color, &'static str) {
-  if !WIFI_OK.load(Relaxed) {
+  if SETUP.load(Relaxed) {
+    (Color::Purple, "setup mode")
+  } else if !WIFI_OK.load(Relaxed) {
     (Color::Red, "Wi-Fi down")
   } else if !MQTT_OK.load(Relaxed) {
     (Color::Red, "MQTT disconnected")
