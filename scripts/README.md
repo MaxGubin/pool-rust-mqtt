@@ -85,16 +85,18 @@ scripts/ota.sh --with-config    # include the settings, for a controller that ha
 ```
 
 1. Builds the release firmware and converts it to an image (`espflash save-image`).
-2. Copies the image to `$POOL_SERVER_DIR/firmware/` (from `server/.env`), which the LAN-only
-   `firmware` container serves on port 8070. Keeps the five newest images.
+2. Copies the image over SSH to `$POOL_SERVER_DIR/firmware/` (from `server/.env`) on the MQTT host,
+   where the LAN-only `firmware` container serves it on port 8070. Keeps the five newest images.
 3. Publishes a retained offer on `pool/ota/available` with the version, URL and SHA-256.
 
 Home Assistant then shows *Update available* under **Pool Controller → Firmware**. With
 `--install` it also publishes `install` and waits up to 10 minutes for the controller to report
 the new version.
 
-One-time setup: `cd server && docker compose up -d firmware`. Optional environment: `OTA_DIR`
-(image folder) and `OTA_BASE_URL` (its URL as the controller sees it; default
+One-time setup: SSH access to the MQTT host without a password, and there
+`cd server && docker compose up -d firmware`. Optional environment: `OTA_SSH` (SSH destination;
+default: the host in `MQTT_URL`; `local` if `server/` runs on this machine), `OTA_DIR` (image
+folder there) and `OTA_BASE_URL` (its URL as the controller sees it; default
 `http://<MQTT host>:8070`). See `docs/home-assistant-setup.md`, section 3.6, for how the update
 and rollback work.
 

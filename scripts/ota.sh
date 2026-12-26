@@ -10,9 +10,14 @@
 #   --with-config  put the Wi-Fi and MQTT settings in the image. The controller saves them if it
 #               has none yet. Needed once, to update from firmware that had them compiled in.
 #
+# The image is copied over SSH to the machine running server/ (the MQTT host), so `ssh <that host>`
+# must work without a password.
+#
 # The broker login comes from .scripts/secret_environment.sh. Optional environment:
-#   OTA_DIR       directory the firmware server serves
-#                 (default: $POOL_SERVER_DIR/firmware, from server/.env)
+#   OTA_SSH       SSH destination to copy the image to (default: the host in MQTT_URL).
+#                 Set it to "local" if server/ runs on this machine.
+#   OTA_DIR       directory the firmware server serves, on that machine
+#                 (default: $POOL_SERVER_DIR/firmware, from server/.env here)
 #   OTA_BASE_URL  that directory's URL as the controller sees it
 #                 (default: http://<MQTT host>:8070, the `firmware` service in server/docker-compose.yaml)
 #
@@ -58,6 +63,21 @@ if [[ -z "${OTA_DIR:-}" ]]; then
   OTA_DIR="$POOL_SERVER_DIR/firmware"
 fi
 OTA_BASE_URL="${OTA_BASE_URL:-http://$mqtt_host:8070}"
+OTA_SSH="${OTA_SSH:-$mqtt_host}"
+
+# Runs a bash script (stdin is passed on) where the firmware server is. Usage: on_server SCRIPT ARG...
+on_server() {
+  if [[ "$OTA_SSH" == local ]]; then
+    bash -c "$1" _ "${@:2}"
+  else
+    ssh -o BatchMode=yes -o ConnectTimeout=10 "$OTA_SSH" "bash -c $(printf '%q ' "$1" _ "${@:2}")"
+  fi
+}
+# Check before the build, which takes a while.
+if ! on_server 'mkdir -p "$1" && test -w "$1"' "$OTA_DIR" </dev/null; then
+  echo "Can't write to $OTA_DIR on $OTA_SSH. Does \`ssh $OTA_SSH\` work without a password?" >&2
+  exit 1
+fi
 
 # mosquitto_pub / mosquitto_sub from the host, or from the broker's image.
 mqtt() {
@@ -85,21 +105,25 @@ espflash save-image --chip esp32c6 --partition-table partitions.csv \
 sha256="$(sha256sum "$image" | cut -d' ' -f1)"
 name="pool-controller-${sha256:0:16}.bin"
 
-mkdir -p "$OTA_DIR"
-cp "$image" "$OTA_DIR/$name"
-chmod 644 "$OTA_DIR/$name"
-# Keep the five newest images.
-ls -1t "$OTA_DIR"/pool-controller-*.bin | tail -n +6 | xargs -r rm -f
+# Copy, check and only then give it its final name. Keep the five newest images.
+on_server 'set -euo pipefail
+  cd "$1"
+  trap "rm -f .upload.$$" EXIT
+  cat > ".upload.$$"
+  [[ "$(sha256sum < ".upload.$$" | cut -d" " -f1)" == "$3" ]] || { echo "The image was damaged while copying" >&2; exit 1; }
+  chmod 644 ".upload.$$"
+  mv ".upload.$$" "$2"
+  ls -1t pool-controller-*.bin | tail -n +6 | xargs -r rm -f' "$OTA_DIR" "$name" "$sha256" < "$image"
 url="$OTA_BASE_URL/$name"
 
 if ! curl -sfI "$url" >/dev/null; then
-  echo "Can't fetch $url. Is the firmware server running? (cd server && docker compose up -d firmware)" >&2
+  echo "Can't fetch $url. Is the firmware server running there? (cd server && docker compose up -d firmware)" >&2
   exit 1
 fi
 
 payload="{\"version\":\"$version\",\"url\":\"$url\",\"sha256\":\"$sha256\"}"
 mqtt mosquitto_pub -r -q 1 -t pool/ota/available -m "$payload"
-echo "Offered $version ($(stat -c %s "$OTA_DIR/$name") bytes) at $url"
+echo "Offered $version ($(stat -c %s "$image") bytes) at $url"
 
 if ! $install; then
   echo "Install it from Home Assistant (Pool Controller > Firmware), or run again with --install."

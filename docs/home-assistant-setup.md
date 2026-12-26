@@ -207,8 +207,8 @@ Wi-Fi and MQTT settings. See *Controller settings* in `scripts/README.md`, also 
 The flash holds two app slots (`firmware/partitions.csv`). An update is written to the slot that
 isn't running, and the bootloader switches to it on restart.
 
-One-time setup: start the LAN-only image server, `cd server && docker compose up -d firmware`
-(port 8070). Don't forward that port or proxy it: images built `--with-config` contain the Wi-Fi and MQTT passwords.
+One-time setup, on the machine running `server/`: start the LAN-only image server,
+`cd server && docker compose up -d firmware` (port 8070). `ota.sh` copies images there over SSH. Don't forward that port or proxy it: images built `--with-config` contain the Wi-Fi and MQTT passwords.
 
 Each update:
 
