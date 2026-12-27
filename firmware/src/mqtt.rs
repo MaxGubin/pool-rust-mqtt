@@ -7,7 +7,7 @@
 //! Circuits come from the controller's own configuration ([`CircuitTable`]): one entity per used
 //! circuit, named as on the panel, with command topic `pool/circuit/<id>/set`.
 
-use std::sync::Mutex;
+use std::{sync::Mutex, time::Duration};
 
 use esp_idf_svc::mqtt::client::{EspMqttClient, LwtConfiguration, MqttClientConfiguration, QoS};
 use log::*;
@@ -21,6 +21,7 @@ use crate::{
   bus::EspClock,
   circuits::{Body, CircuitTable, EntityKind, MAX_CIRCUIT},
   clock_sync, ota,
+  panel_status::TOPIC_PANEL,
 };
 
 /// Whether to publish the spa water temperature (status byte 15). Only meaningful on
@@ -44,8 +45,12 @@ pub const TOPIC_DIAG: &str = "pool/diag";
 /// Failed commands (timed out / rejected / refused).
 pub const TOPIC_COMMAND_RESULT: &str = "pool/command/result";
 /// Every bus frame the firmware doesn't decode (unknown device or action, or malformed), as
-/// JSON; not retained. About 2 per second on this bus. `server/bus-unknown-log.sh` logs them.
+/// JSON; not retained. About 2 per second on this bus. `scripts/bus-unknown-log.sh` logs them.
 pub const TOPIC_BUS_UNKNOWN: &str = "pool/bus/unknown";
+
+/// The broker publishes "offline" for us after 1.5 times this without a message, so Home Assistant
+/// notices a dead controller within 45 s. The ESP-IDF default is 120 s (3 minutes).
+const KEEP_ALIVE: Duration = Duration::from_secs(30);
 
 const PAYLOAD_ONLINE: &[u8] = b"online";
 const PAYLOAD_OFFLINE: &[u8] = b"offline";
@@ -59,6 +64,7 @@ pub fn client_configuration<'a>(
   let use_tls = settings.mqtt_url.starts_with("mqtts://");
   MqttClientConfiguration {
     client_id: Some(client_id),
+    keep_alive_interval: Some(KEEP_ALIVE),
     username: some_unless_empty(&settings.mqtt_user),
     password: some_unless_empty(&settings.mqtt_password),
     // If the controller drops off, the broker publishes "offline" so Home Assistant marks the
@@ -179,6 +185,14 @@ fn discovery_messages() -> Vec<(String, String)> {
       ),
     ));
   }
+
+  // Link to the panel; see panel_status.rs. The error is shown as an attribute.
+  msgs.push((
+    "homeassistant/binary_sensor/pool_controller/panel_problem/config".to_string(),
+    format!(
+      r#"{{"name":"Pool Panel Connection","unique_id":"pool_controller_panel_problem","device_class":"problem","entity_category":"diagnostic","state_topic":"{TOPIC_PANEL}","value_template":"{{{{ 'ON' if value_json.problem else 'OFF' }}}}","json_attributes_topic":"{TOPIC_PANEL}","availability_topic":"{TOPIC_AVAILABILITY}",{DEVICE}}}"#
+    ),
+  ));
 
   // Firmware update entity; see ota.rs.
   msgs.push((

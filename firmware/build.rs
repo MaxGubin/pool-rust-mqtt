@@ -27,7 +27,7 @@ fn main() {
   };
   let version = format!("{}+{commit}{suffix}", std::env::var("CARGO_PKG_VERSION").unwrap());
   println!("cargo:rustc-env=FIRMWARE_VERSION={version}");
-  // Also next to the binary (target/<triple>/<profile>/), for ota-publish.sh.
+  // Also next to the binary (target/<triple>/<profile>/), for scripts/ota.sh.
   if let Some(profile_dir) = std::env::var_os("OUT_DIR")
     .map(std::path::PathBuf::from)
     .and_then(|p| p.ancestors().nth(3).map(|p| p.to_path_buf()))

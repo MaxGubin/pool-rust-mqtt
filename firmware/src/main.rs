@@ -20,6 +20,7 @@ pub mod circuits;
 pub mod clock_sync;
 pub mod mqtt;
 pub mod ota;
+pub mod panel_status;
 pub mod pool_state;
 pub mod settings;
 pub mod setup_button;
@@ -28,6 +29,7 @@ pub mod status_led;
 
 use bus::{BusEvent, BusRequest};
 use circuits::{Body, CircuitTable};
+use panel_status::PanelStatus;
 use pool_state::PoolState;
 use settings::SettingsStore;
 
@@ -273,6 +275,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   // 4. Publisher: turns bus events into MQTT messages.
   info!("Pool controller running.");
   let mut pool_state = PoolState::default();
+  let mut panel_status = PanelStatus::new(Instant::now());
   loop {
     match event_rx.recv_timeout(Duration::from_secs(1)) {
       Ok(BusEvent::Status(status)) => pool_state.update(status),
@@ -322,6 +325,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(payload) = ota::take_state_json() {
       info!("Publishing OTA state: {}", payload);
       mqtt::publish(&client, ota::TOPIC_STATE, true, &payload);
+    }
+    if let Some(payload) = panel_status.due(Instant::now(), status_led::mqtt_connected()) {
+      info!("Publishing panel status: {}", payload);
+      mqtt::publish(&client, panel_status::TOPIC_PANEL, true, &payload);
     }
     if let Some(payload) = pool_state.due(Instant::now()) {
       info!("Publishing state: {}", payload);

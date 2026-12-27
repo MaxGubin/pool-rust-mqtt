@@ -65,6 +65,8 @@ TLS brokers both work:
 With this, HA shows the entities as *unavailable* when the ESP is off, instead of keeping stale values.
 
 - In `MqttClientConfiguration`, set `lwt` to topic `pool/availability`, payload `offline`, QoS 1, **retain = true**.
+- Set the keep-alive to 30 s. The broker publishes `offline` after 1.5 times that without a message, so a dead
+  controller shows up within about 45 s.
 - On every `Connected` event, publish `online` to `pool/availability` (QoS 1, retained).
 
 ### 3.3 Topics
@@ -73,12 +75,13 @@ With this, HA shows the entities as *unavailable* when the ESP is off, instead o
 |---|---|---|---|
 | `pool/availability` | ESP → HA | `online` / `offline` | yes |
 | `pool/state` | ESP → HA | JSON (below) | yes |
+| `pool/panel` | ESP → HA | JSON, link to the Pentair panel (below) | yes |
 | `pool/circuit/<id>/set` | HA → ESP | `ON` / `OFF` | no |
 | `pool/body/set` | HA → ESP | `Pool` / `Spa` / `Off` | no |
 | `pool/diag` | ESP → HA | JSON bus counters, every 60 s | yes |
 | `pool/command/result` | ESP → HA | JSON, failed commands only | no |
 | `pool/bus/unknown` | ESP → logger | JSON, every undecoded bus frame (see 3.8) | no |
-| `pool/ota/available` | PC → ESP | JSON release offer from `ota-publish.sh` (see 3.6) | yes |
+| `pool/ota/available` | PC → ESP | JSON release offer from `scripts/ota.sh` (see 3.6) | yes |
 | `pool/ota/install` | HA → ESP | `install` | no |
 | `pool/ota/state` | ESP → HA | JSON for the Firmware `update` entity | yes |
 
@@ -87,6 +90,17 @@ With this, HA shows the entities as *unavailable* when the ESP is off, instead o
 ```json
 {"pool_on":true,"spa_on":false,"body":"Pool","circuits_on":[6,13],"water_temp":78,"air_temp":71,"solar_temp":0}
 ```
+
+`pool/panel` tells whether the ESP can talk to the panel, e.g. `{"problem":true,"error":"no_status"}`. It is
+published on a change, after an MQTT reconnect, and every 60 s. HA shows it as the diagnostic entity
+*Pool Panel Connection* (*OK* / *Problem*, with `error` as an attribute). While there is a problem, the other
+entities stay available but keep their last values.
+
+| `error` | Meaning |
+|---|---|
+| `none` | Working |
+| `no_status` | No status broadcast for 10 s: panel off, or RS-485 receive wiring |
+| `no_replies` | The panel is heard but answers none of our requests: RS-485 transmit path |
 
 - The ESP subscribes to `pool/circuit/+/set` with **QoS 1** and accepts only `ON` / `OFF`.
 - Commands are refused until the circuit table has been read, and for circuits that are
@@ -314,6 +328,21 @@ actions:
   - action: notify.mobile_app_<your_phone>
     data:
       message: "Pool controller has been offline for 10 minutes"
+```
+
+Alert when the controller can't talk to the panel (check the entity id in HA):
+
+```yaml
+alias: Pool panel connection problem
+triggers:
+  - trigger: state
+    entity_id: binary_sensor.pool_controller_pool_panel_connection
+    to: "on"
+    for: "00:05:00"
+actions:
+  - action: notify.mobile_app_<your_phone>
+    data:
+      message: "Pool controller lost the panel: {{ state_attr(trigger.entity_id, 'error') }}"
 ```
 
 The Pentair panel keeps its own interlocks (heater requires pump, freeze protection). Automations

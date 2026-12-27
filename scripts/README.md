@@ -48,6 +48,33 @@ It never replaces saved settings. The first update from firmware that had the se
 needs it: `scripts/ota.sh --install --with-config`. If you forget it, the new image finds no
 settings, opens setup mode, and rolls back after 5 minutes.
 
+## MQTT tools
+
+`ota.sh` and `bus-unknown-log.sh` use the Mosquitto command-line clients, `mosquitto_pub` and
+`mosquitto_sub`. Installing them on the development machine is recommended, but optional:
+
+```bash
+sudo apt install mosquitto-clients
+```
+
+| Script | With the tools installed | Without them |
+|---|---|---|
+| `ota.sh` | Connects to the broker directly | Runs them over SSH in the server's `mosquitto` container |
+| `bus-unknown-log.sh` | Connects to the broker directly | Runs them in a local `eclipse-mosquitto` container, so it needs Docker here |
+
+The broker address and login come from the secrets file, so nothing else changes when the server
+moves to another machine, apart from `MQTT_URL`. (The controller has its own copy; change that on
+its setup page.) `ota.sh` needs SSH access to the server either way, to copy the image.
+
+To watch the controller's messages by hand, from the repository root:
+
+```bash
+. .scripts/secret_environment.sh
+mosquitto_sub -h <server> -u "$MQTT_USER" -P "$MQTT_PW" -v -t 'pool/#'      # with the tools
+ssh <server> docker exec mosquitto \
+  mosquitto_sub -u "$MQTT_USER" -P "'$MQTT_PW'" -v -t "'pool/#'"            # without them
+```
+
 ## Scripts
 
 | Script | What it does |
@@ -109,7 +136,8 @@ scripts/bus-unknown-log.sh --summary FILE...   # summarize some logs
 ```
 
 The controller publishes every frame it doesn't decode to `pool/bus/unknown`. In follow mode
-the script appends each one, with its receive time, to
+the script reads them from the broker, which can be on another machine, and saves them on the
+machine it runs on, for development. It appends each one, with its receive time, to
 `$POOL_SERVER_DIR/logs/bus-unknown-<date>.log` (a new file each day, a few MB a day). It
 reconnects if the broker restarts. To keep it running after logging out, use
 `nohup scripts/bus-unknown-log.sh >/dev/null 2>&1 &` or tmux.
@@ -138,6 +166,3 @@ scripts/serial-monitor.sh [PORT] [BAUD]   # default /dev/ttyUSB0 115200
 
 Sets the port to raw mode and prints whatever arrives, e.g. from a USB-RS485 adapter (the
 Pentair bus runs at 9600 baud). For the ESP32's log, `espflash monitor` or `run.sh` is better.
-
-The MQTT-using scripts run `mosquitto_pub` / `mosquitto_sub` from the host if installed,
-otherwise from the `eclipse-mosquitto` Docker image.

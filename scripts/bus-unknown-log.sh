@@ -13,12 +13,14 @@
 # $LOG_DIR/bus-unknown-YYYY-MM-DD.log, a new file each day. Expect a few MB a day: this bus has
 # about 2 unknown frames a second (pump polling, chlorinator, action 109 broadcasts, ...).
 #
+# The logs are saved on this machine, for development; the broker can be on another one.
 # The broker and login come from .scripts/secret_environment.sh (not needed for --summary).
 # Optional environment:
 #   LOG_DIR                        default: $POOL_SERVER_DIR/logs, from server/.env
 #
 # To keep it running: nohup scripts/bus-unknown-log.sh >/dev/null 2>&1 &   (or in tmux/screen).
-# Uses mosquitto_sub from the host if installed, otherwise from the eclipse-mosquitto image.
+# Uses mosquitto_sub if installed here, otherwise the eclipse-mosquitto Docker image
+# (see "MQTT tools" in scripts/README.md).
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"

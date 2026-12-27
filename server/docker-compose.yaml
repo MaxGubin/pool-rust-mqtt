@@ -32,7 +32,7 @@ services:
       - ${POOL_SERVER_DIR:?set POOL_SERVER_DIR in server/.env}/mosquitto/log:/mosquitto/log
     restart: unless-stopped
 
-  # LAN-only web server for firmware images (OTA updates; see firmware/ota-publish.sh).
+  # LAN-only web server for firmware images (OTA updates; see scripts/ota.sh).
   # The images contain the Wi-Fi and MQTT passwords: don't forward this port on the router
   # or proxy it through Caddy.
   firmware:

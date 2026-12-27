@@ -97,6 +97,29 @@ pub fn set_bus_tx_failed(failed: bool) {
   BUS_TX_FAILED.store(failed, Relaxed);
 }
 
+/// What is wrong with the link to the Pentair panel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PanelError {
+  /// No status broadcast for [`BUS_TIMEOUT_MS`], or none yet.
+  NoStatus,
+  /// The panel is heard but answers none of our requests; see [`set_bus_tx_failed`].
+  NoReplies,
+}
+
+/// The current problem with the link to the panel. Also published over MQTT (panel_status.rs).
+pub fn panel_error() -> Option<PanelError> {
+  // The time of the last status is read before the clock: the bus thread may update it meanwhile,
+  // and a "last status" later than "now" would look like a huge wrapped age.
+  let last_status = LAST_BUS_STATUS_MS.load(Relaxed);
+  if !BUS_SEEN.load(Relaxed) || elapsed(now_ms(), last_status) > BUS_TIMEOUT_MS {
+    Some(PanelError::NoStatus)
+  } else if BUS_TX_FAILED.load(Relaxed) {
+    Some(PanelError::NoReplies)
+  } else {
+    None
+  }
+}
+
 /// Whether MQTT is connected.
 pub fn mqtt_connected() -> bool {
   MQTT_OK.load(Relaxed)
@@ -148,12 +171,12 @@ fn current(now: u32) -> (Color, &'static str) {
     (Color::Red, "Wi-Fi down")
   } else if !MQTT_OK.load(Relaxed) {
     (Color::Red, "MQTT disconnected")
-  } else if !BUS_SEEN.load(Relaxed)
-    || elapsed(now, LAST_BUS_STATUS_MS.load(Relaxed)) > BUS_TIMEOUT_MS
-  {
-    (Color::Red, "no controller status")
-  } else if BUS_TX_FAILED.load(Relaxed) {
-    (Color::Red, "no replies to our requests")
+  } else if let Some(err) = panel_error() {
+    let why = match err {
+      PanelError::NoStatus => "no controller status",
+      PanelError::NoReplies => "no replies to our requests",
+    };
+    (Color::Red, why)
   } else if before(now, ERROR_UNTIL_MS.load(Relaxed)) {
     (Color::Red, "command failed")
   } else if BUSY.load(Relaxed)

@@ -1,11 +1,11 @@
 //! Over-the-air firmware updates.
 //!
 //! Flow:
-//! 1. `ota-publish.sh` builds the image, copies it to a LAN web server and publishes a retained
+//! 1. `scripts/ota.sh` builds the image, copies it to a LAN web server and publishes a retained
 //!    [`TOPIC_AVAILABLE`] message: `{"version":"…","url":"http://…/x.bin","sha256":"<64 hex>"}`.
 //! 2. The controller remembers it and reports it in [`TOPIC_STATE`]. Home Assistant's `update`
 //!    entity then shows "update available".
-//! 3. Pressing *Install* in Home Assistant (or `ota-publish.sh --install`) publishes `install`
+//! 3. Pressing *Install* in Home Assistant (or `scripts/ota.sh --install`) publishes `install`
 //!    to [`TOPIC_INSTALL`]. A worker thread downloads the image into the inactive app slot,
 //!    checks its length and SHA-256, makes it the boot slot and restarts.
 //! 4. The new firmware boots in "pending verify" state (rollback is enabled in
@@ -44,7 +44,7 @@ use crate::{bus::EspClock, status_led};
 /// This build's version, from `build.rs`: `<package version>+<git commit>[.dirty]`.
 pub const FIRMWARE_VERSION: &str = env!("FIRMWARE_VERSION");
 
-/// Retained release offer from `ota-publish.sh`.
+/// Retained release offer from `scripts/ota.sh`.
 pub const TOPIC_AVAILABLE: &str = "pool/ota/available";
 /// Command topic of the Home Assistant `update` entity: payload `install`.
 pub const TOPIC_INSTALL: &str = "pool/ota/install";

@@ -11,7 +11,8 @@
 #               has none yet. Needed once, to update from firmware that had them compiled in.
 #
 # The image is copied over SSH to the machine running server/ (the MQTT host), so `ssh <that host>`
-# must work without a password.
+# must work without a password. The MQTT messages are sent from there too, by the mosquitto
+# container, unless mosquitto_pub and mosquitto_sub are installed here.
 #
 # The broker login comes from .scripts/secret_environment.sh. Optional environment:
 #   OTA_SSH       SSH destination to copy the image to (default: the host in MQTT_URL).
@@ -79,15 +80,15 @@ if ! on_server 'mkdir -p "$1" && test -w "$1"' "$OTA_DIR" </dev/null; then
   exit 1
 fi
 
-# mosquitto_pub / mosquitto_sub from the host, or from the broker's image.
+# mosquitto_pub / mosquitto_sub from this machine, or else in the broker's container.
 mqtt() {
   local tool="$1"
   shift
   if command -v "$tool" >/dev/null; then
     "$tool" -h "$mqtt_host" -p "$mqtt_port" -u "$MQTT_USER" -P "$MQTT_PW" "$@"
   else
-    docker run --rm -i --network host eclipse-mosquitto:2 \
-      "$tool" -h "$mqtt_host" -p "$mqtt_port" -u "$MQTT_USER" -P "$MQTT_PW" "$@"
+    on_server 'docker exec mosquitto "$@"' \
+      "$tool" -h localhost -u "$MQTT_USER" -P "$MQTT_PW" "$@" </dev/null
   fi
 }
 
