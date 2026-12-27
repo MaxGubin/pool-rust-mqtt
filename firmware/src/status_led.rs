@@ -152,13 +152,13 @@ enum Color {
 }
 
 impl Color {
-  /// (green, red, blue): the WS2812 byte order.
-  fn grb(self) -> [u8; 3] {
+  /// (red, green, blue): the byte order of this board's LED. Many WS2812s use green, red, blue.
+  fn rgb(self) -> [u8; 3] {
     match self {
       Color::Red => [BRIGHTNESS, 0, 0],
       Color::Green => [0, BRIGHTNESS, 0],
       Color::Blue => [0, 0, BRIGHTNESS],
-      Color::Purple => [0, BRIGHTNESS, BRIGHTNESS],
+      Color::Purple => [BRIGHTNESS, 0, BRIGHTNESS],
     }
   }
 }
@@ -214,7 +214,7 @@ impl Ws2812 {
 
   fn show(&mut self, color: Color) -> Result<(), EspError> {
     let mut symbols = [self.zero; 24];
-    for (i, byte) in color.grb().into_iter().enumerate() {
+    for (i, byte) in color.rgb().into_iter().enumerate() {
       for bit in 0..8 {
         if byte & (0x80 >> bit) != 0 {
           symbols[i * 8 + bit] = self.one;
