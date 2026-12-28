@@ -1,5 +1,6 @@
-//! The setup page. Plain HTML with no scripts or external files: captive-portal browsers are
-//! limited, and there is no internet on the setup network.
+//! The setup page. Plain HTML with no external files: captive-portal browsers are limited, and there
+//! is no internet on the setup network. The only script adds the Show buttons for the passwords; the
+//! page works without it.
 
 use crate::settings::{DEFAULT_TIME_ZONE, Settings};
 
@@ -15,6 +16,20 @@ const TIME_ZONES: [(&str, &str); 7] = [
   ("AKST9AKDT,M3.2.0,M11.1.0", "Alaska"),
   ("HST10", "Hawaii"),
 ];
+
+/// Makes the Show / Hide buttons work. They are hidden in the HTML, so without scripts there are no
+/// dead buttons.
+const SHOW_PASSWORDS: &str = r#"<script>
+document.querySelectorAll('.pw').forEach(function (row) {
+  var input = row.querySelector('input'), button = row.querySelector('button');
+  button.hidden = false;
+  button.onclick = function () {
+    var show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    button.textContent = show ? 'Hide' : 'Show';
+  };
+});
+</script>"#;
 
 fn escape(s: &str) -> String {
   let mut out = String::with_capacity(s.len());
@@ -70,14 +85,16 @@ pub fn render_form(
 <label>Network name <input name="ssid" list="networks" value="{ssid}" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
 <datalist id="networks">{networks}</datalist>
 <small>2.4 GHz networks only.</small>
-<label>Password <input name="wifi_pw" type="password" maxlength="64" autocomplete="new-password"></label>
+<label for="wifi_pw">Password</label>
+<div class="pw"><input id="wifi_pw" name="wifi_pw" type="password" maxlength="64" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false"><button type="button" aria-controls="wifi_pw" hidden>Show</button></div>
 {wifi_hint}
 <label><input name="wifi_open" type="checkbox"{open}> This network has no password</label>
 <h2>MQTT broker</h2>
 <label>Address <input name="mqtt_url" value="{url}" maxlength="128" inputmode="url" autocapitalize="none" autocorrect="off" spellcheck="false" required></label>
 <small>For example mqtt://192.168.1.10:1883, or mqtts:// for TLS.</small>
 <label>User <input name="mqtt_user" value="{user}" maxlength="64" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
-<label>Password <input name="mqtt_pw" type="password" maxlength="128" autocomplete="new-password"></label>
+<label for="mqtt_pw">Password</label>
+<div class="pw"><input id="mqtt_pw" name="mqtt_pw" type="password" maxlength="128" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false"><button type="button" aria-controls="mqtt_pw" hidden>Show</button></div>
 {mqtt_hint}
 <h2>Clock</h2>
 <label>Time zone <input name="tz" list="zones" value="{tz}" maxlength="64" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
@@ -85,6 +102,7 @@ pub fn render_form(
 <small>A POSIX time zone string. The default is US Pacific.</small>
 <button>Save and restart</button>
 </form>
+{SHOW_PASSWORDS}
 </body>
 </html>
 "#
@@ -128,7 +146,7 @@ mod tests {
   #[test]
   fn escapes_values_and_scanned_names() {
     let page = render_form(Some(&saved()), true, &["<img src=x>".into()], Some("a<b"));
-    assert!(!page.contains("<script>") && !page.contains("<img") && !page.contains("a<b"));
+    assert!(!page.contains("\"><script>") && !page.contains("<img") && !page.contains("a<b"));
     assert!(page.contains("value=\"mqtt://10.0.0.2\""));
   }
 }
